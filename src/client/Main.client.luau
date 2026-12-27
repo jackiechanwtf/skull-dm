@@ -5,6 +5,7 @@ local UIS = game:GetService("UserInputService")
 local StarterGui = game:GetService("StarterGui")
 
 local Mathx = require(script.Parent.Mathx)
+local Theme = require(script.Parent.Theme)
 local Config = require(script.Parent.Config)
 local Rules = require(script.Parent.Rules)
 local Input = require(script.Parent.Input)
@@ -42,18 +43,18 @@ loading.IgnoreGuiInset = true
 loading.ResetOnSpawn = false
 local cover = Instance.new("TextLabel")
 cover.Size = UDim2.fromScale(1, 1)
-cover.BackgroundColor3 = Color3.fromRGB(14, 14, 18)
+cover.BackgroundColor3 = Theme.Navy
 cover.TextColor3 = Color3.new(1, 1, 1)
-cover.Font = Enum.Font.SourceSansBold
+cover.FontFace = Theme.Display
 cover.TextSize = 56
-cover.Text = "SKULL DM"
+cover.Text = Theme.GameTitle
 cover.Parent = loading
 local word = Instance.new("TextLabel")
 word.Size = UDim2.new(1, 0, 0, 30)
 word.Position = UDim2.new(0, 0, 0.5, 40)
 word.BackgroundTransparency = 1
-word.TextColor3 = Color3.fromRGB(255, 189, 41)
-word.Font = Enum.Font.SourceSansBold
+word.TextColor3 = Theme.Highlight
+word.FontFace = Theme.Bold
 word.TextSize = 18
 word.Text = "LOADING..."
 word.Parent = cover
@@ -124,6 +125,7 @@ if workspace.ChildAdded then
 end
 
 Fx.init(fx_folder, world)
+Input.start()
 Audio.start()
 
 local player = Player.new(world, spawn)
@@ -247,7 +249,7 @@ local prev_pos, prev_model, prev_pivot = player.body.pos, player.model_cf, playe
 local function fixed()
 	prev_pos, prev_model, prev_pivot = player.body.pos, player.model_cf, player.pivot_y
 	local wheel = Input.take_wheel()
-	if wheel ~= 0 then
+	if wheel ~= 0 and Input.captured() then
 		weapon:scroll(if wheel < 0 then 1 else -1)
 	end
 	if tapped("sens_down") then

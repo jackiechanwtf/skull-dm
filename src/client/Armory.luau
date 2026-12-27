@@ -1,38 +1,21 @@
--- Оружейная в меню: комната со стеной, на которой висят все стволы, как в Ammu-Nation.
--- Камера подлетает к выбранному, он отъезжает от стены, и на нём видно каждый обвес.
--- Комната стоит высоко над картой и существует только пока открыта
-local Arsenal = require(script.Parent.Arsenal)
+-- Локальная мастерская над картой для осмотра выбранного оружия.
 local Config = require(script.Parent.Config)
 local Guns = require(script.Parent.Guns)
 local Mathx = require(script.Parent.Mathx)
 local Node = require(script.Parent.Node)
 local Skins = require(script.Parent.Skins)
-local Skulls = require(script.Parent.Skulls)
 local Stickman = require(script.Parent.Stickman)
 
 local S = Mathx.S
 local V = Vector3.new
 local C = Color3.new
-local abs, clamp, max, min, sin, tan, rad = math.abs, math.clamp, math.max, math.min, math.sin, math.tan, math.rad
+local abs, min, sin, tan, rad = math.abs, math.min, math.sin, math.tan, math.rad
 
 local ORIGIN = V(0, 420, 0) -- метры
-local WALL_Z = 0.16 -- где висят стволы
--- стенд в свободном углу комнаты: выбранный ствол вылетает сюда и виден крупно,
--- без других пушек за спиной
-local SHOW = V(-6.35, 1.75, 1.2)
 local FOV = 38
-
-local GOLD = C(1.0, 0.74, 0.16)
-local WHITE = C(0.95, 0.96, 0.98)
-
--- места на стене (середина ствола): висят стволы одной вкладки
-local PLACES = {
-	V(-0.99, 2.34, 0), V(0.99, 2.34, 0), V(-0.99, 1.68, 0), V(0.99, 1.68, 0), V(-0.99, 1.02, 0), V(0.99, 1.02, 0),
-}
 
 local Armory = {}
 Armory.__index = Armory
-Armory.PLACES = PLACES
 
 -- Габариты ствола без рук и луча
 function Armory.bounds(node): (Vector3, Vector3)
@@ -73,7 +56,7 @@ local function polish(node)
 	end
 end
 
--- Ствол без рук, с обвесами и раскраской: для стены и для картинок в меню
+-- Ствол без рук, с обвесами и раскраской: для верстака и для картинок в меню
 function Armory.model(gun: string, equipped: { [string]: string }, skin: number?)
 	local root = Node.new()
 	local parts = Guns[gun](root, Stickman.SKIN)
@@ -103,14 +86,13 @@ end
 
 function Armory.new(parent: Instance)
 	return setmetatable({
-		parent = parent, room = nil, guns = {}, focused = nil, shown = false, fresh = false,
-		clock = 0, spin = 0, lamp = nil, outline = nil, blur = nil,
+		parent = parent, shown = false, clock = 0, spin = 0,
 	}, Armory)
 end
 
 -- Комната -------------------------------------------------------------------
 
-local function block(folder: Instance, size: Vector3, at: Vector3, color: Color3, material: Enum.Material?, tilt: CFrame?)
+local function block(folder: Instance, size: Vector3, at: Vector3, color: Color3, material: Enum.Material?)
 	local part = Instance.new("Part")
 	part.Anchored = true
 	part.CanCollide = false
@@ -122,34 +104,8 @@ local function block(folder: Instance, size: Vector3, at: Vector3, color: Color3
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Size = size * S
-	part.CFrame = Mathx.studs(CFrame.new(ORIGIN + at) * (tilt or CFrame.identity))
+	part.CFrame = Mathx.studs(CFrame.new(ORIGIN + at))
 	part.Parent = folder
-	return part
-end
-
--- Надпись на лицевой (+Z) стороне таблички
-local function print_on(part, text: string, color: Color3, align: Enum.TextXAlignment?)
-	local face = Instance.new("SurfaceGui")
-	face.Face = Enum.NormalId.Back
-	face.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-	face.PixelsPerStud = 90
-	face.LightInfluence = 0
-	face.Parent = part
-	local words = Instance.new("TextLabel")
-	words.BackgroundTransparency = 1
-	words.Size = UDim2.new(1, -16, 1, 0)
-	words.Position = UDim2.new(0, 8, 0, 0)
-	words.Font = Enum.Font.SourceSansBold
-	words.TextScaled = true
-	words.TextColor3 = color
-	words.TextXAlignment = align or Enum.TextXAlignment.Center
-	words.Text = text
-	words.Parent = face
-	return words
-end
-
-local function glow(folder: Instance, size: Vector3, at: Vector3, color: Color3)
-	local part = block(folder, size, at, color, Enum.Material.Neon)
 	return part
 end
 
@@ -162,227 +118,120 @@ local function lamp(folder: Instance, at: Vector3, range: number, brightness: nu
 	light.Color = color
 	light.Shadows = false
 	light.Parent = holder
-	return holder
+end
+
+-- Верстак. Светлая середина остаётся свободной при любом повороте модели.
+local function workbench(room)
+	local rgb = Color3.fromRGB
+	local black, iron, steel = rgb(22, 27, 32), rgb(39, 49, 56), rgb(74, 86, 91)
+	local canvas, brass = rgb(81, 87, 67), rgb(173, 137, 82)
+	local metal = Enum.Material.Metal
+	local function box(x, y, z, w, h, d, color, material)
+		-- Камера смещена влево из-за списка оружия. Компенсируем параллакс
+		-- отдельно для дальней стены и предметов на переднем плане.
+		local shift = if z < -1 then 0.24 else 0.1
+		return block(room, V(w, h, d), V(x + shift, y, z), color, material)
+	end
+
+	box(0, 0, -1.88, 24, 8, 0.18, iron)
+	box(0, 0, -1.73, 3.42, 3, 0.12, rgb(82, 98, 109))
+	box(0, 1.21, -1.46, 3.55, 0.28, 0.65, black, metal)
+	box(0, 1.05, -1.35, 2.45, 0.075, 0.38, iron)
+	box(0, 1.006, -1.35, 2.32, 0.018, 0.31, rgb(154, 168, 172), Enum.Material.Neon)
+	box(0, -0.85, -0.69, 20, 0.14, 2.1, steel, metal)
+	box(0, -0.77, -0.55, 2.87, 0.02, 1.49, iron)
+	box(0, -1.89, -0.6, 20, 2, 1.8, black)
+
+	for _, side in { -1, 1 } do
+		-- Боковые ниши с полками и запасными магазинами.
+		local function shelf(x, y, z, w, h, d, color)
+			box(side*x, y, z, w, h, d, color, metal)
+		end
+		shelf(1.76, 0, -1.51, 0.1, 3.4, 0.52, black)
+		shelf(2.94, 0, -1.51, 0.12, 3.4, 0.52, black)
+		for _, y in { -0.13, 0.65, 1.18 } do
+			shelf(2.35, y, -1.47, 1.12, 0.07, 0.61, black)
+		end
+		for i = 0, 3 do
+			local x = 1.96 + 0.145*i
+			shelf(x, 0.12, -1.44, 0.106, 0.43, 0.23, iron)
+			shelf(x, -0.07, -1.44, 0.125, 0.05, 0.26, black)
+			shelf(x, 0.33, -1.44, 0.09, 0.047, 0.21, steel)
+			shelf(x, 0.371, -1.44, 0.047, 0.038, 0.17, brass)
+		end
+		for i = 0, 2 do
+			shelf(2.34, 0.75 + i*0.14, -1.45, 0.82, 0.12, 0.4, canvas)
+			shelf(2.12, 0.75 + i*0.14, -1.24, 0.17, 0.065, 0.02, steel)
+		end
+
+		-- Полевые кейсы с утопленной ручкой, замками и усиленными углами.
+		local cx = side * 2.03
+		box(cx, -0.56, -0.76, 1.06, 0.44, 0.66, canvas, metal)
+		box(cx, -0.445, -0.76, 1.08, 0.026, 0.68, black)
+		for _, sign in { -1, 1 } do
+			box(cx+sign*0.45, -0.56, -0.76, 0.09, 0.47, 0.69, iron)
+			box(cx+sign*0.29, -0.47, -0.417, 0.095, 0.15, 0.038, black)
+			box(cx+sign*0.29, -0.47, -0.39, 0.064, 0.096, 0.03, brass, metal)
+			box(cx+sign*0.12, -0.56, -0.405, 0.04, 0.046, 0.09, steel)
+		end
+		box(cx, -0.56, -0.36, 0.26, 0.048, 0.05, black)
+	end
+	lamp(room, V(0.24, 0.78, -1.02), 2.75, 1.55, rgb(207, 231, 244))
+	lamp(room, V(-0.55, 0.49, 0.95), 3.2, 0.78, rgb(255, 242, 222))
 end
 
 function Armory:build()
 	local room = Instance.new("Model")
 	room.Name = "Armory"
+	workbench(room)
 	self.room = room
-
-	local concrete = C(0.17, 0.18, 0.2)
-	local steel = C(0.11, 0.12, 0.14)
-	local board = C(0.44, 0.46, 0.5)
-	local slat = C(0.32, 0.33, 0.37)
-	local wood = C(0.36, 0.22, 0.12)
-	local olive = C(0.27, 0.32, 0.17)
-
-	-- стены, пол и потолок
-	block(room, V(16, 7, 0.2), V(0, 2.6, -0.14), concrete, Enum.Material.Concrete)
-	block(room, V(0.2, 7, 10), V(-8.0, 2.6, 4.8), concrete, Enum.Material.Concrete)
-	block(room, V(0.2, 7, 10), V(8.0, 2.6, 4.8), concrete, Enum.Material.Concrete)
-	block(room, V(16, 0.2, 10), V(0, -0.1, 4.8), steel, Enum.Material.DiamondPlate)
-	block(room, V(16, 0.2, 10), V(0, 6.1, 4.8), steel, Enum.Material.Metal)
-	block(room, V(16, 7, 0.2), V(0, 2.6, 9.9), concrete, Enum.Material.Concrete)
-
-	-- перфорированный щит с рейками и золотой рамкой
-	block(room, V(4.3, 2.16, 0.06), V(0, 1.7, -0.01), board, Enum.Material.Metal)
-	for row = 0, 12 do
-		block(room, V(4.2, 0.012, 0.012), V(0, 0.74 + row * 0.16, 0.025), slat)
-	end
-	for _, y in { 0.6, 2.8 } do
-		block(room, V(4.4, 0.035, 0.07), V(0, y, 0), GOLD, Enum.Material.Metal)
-	end
-	for _, x in { -2.2, 2.2 } do
-		block(room, V(0.035, 2.24, 0.07), V(x, 1.7, 0), GOLD, Enum.Material.Metal)
-	end
-
-	-- вывеска и лампы
-	local sign = block(room, V(1.5, 0.28, 0.04), V(0, 3.04, 0), steel)
-	print_on(sign, "ARMORY", GOLD)
-	for _, x in { -1.5, 1.5 } do
-		glow(room, V(1.2, 0.045, 0.06), V(x, 2.98, 0.06), C(1.0, 0.95, 0.85))
-		lamp(room, V(x, 2.8, 0.7), 4.2, 0.45, C(1.0, 0.94, 0.84))
-	end
-	for _, x in { -3.0, 0, 3.0 } do
-		glow(room, V(0.9, 0.04, 0.3), V(x, 5.98, 1.8), C(0.9, 0.93, 1.0))
-		lamp(room, V(x, 4.2, 1.8), 6.5, 0.3, C(0.82, 0.88, 1.0))
-	end
-	for _, x in { -7.85, 7.85 } do
-		glow(room, V(0.04, 0.05, 3.0), V(x, 3.1, 2.0), GOLD)
-		lamp(room, V(x * 0.55, 3.0, 1.4), 4.0, 0.4, C(1.0, 0.72, 0.35))
-	end
-
-	-- верстак под щитом: ящики, магазины, патроны и пара черепов
-	block(room, V(4.6, 0.07, 0.62), V(0, 0.37, 0.34), wood, Enum.Material.Wood)
-	for _, x in { -2.2, -0.75, 0.75, 2.2 } do
-		block(room, V(0.08, 0.36, 0.5), V(x, 0.17, 0.34), steel, Enum.Material.Metal)
-	end
-	for i, x in { -1.75, -1.3, 1.45 } do
-		local height = if i == 2 then 0.14 else 0.2
-		block(room, V(0.36, height, 0.24), V(x, 0.41 + height / 2, 0.3), olive, Enum.Material.Metal)
-		block(room, V(0.37, 0.035, 0.25), V(x, 0.41 + height * 0.65, 0.3), GOLD)
-	end
-	for i = 0, 3 do
-		block(room, V(0.07, 0.025, 0.19), V(-0.55 + i * 0.11, 0.42, 0.42), steel, Enum.Material.Metal,
-			CFrame.Angles(0, 0.2 * i - 0.3, 0))
-	end
-	for i = 0, 8 do
-		block(room, V(0.018, 0.06, 0.018), V(0.35 + (i % 5) * 0.04, 0.44, 0.42 + (i // 5) * 0.045), C(0.83, 0.64, 0.24), Enum.Material.Metal)
-	end
-	for _, at in { V(0.95, 0.5, 0.34), V(1.88, 0.5, 0.38) } do
-		local skull = Skulls.build()
-		skull.scale = V(0.55, 0.55, 0.55)
-		local holder = Instance.new("Model")
-		holder.Parent = room
-		skull:render(CFrame.new(ORIGIN + at) * CFrame.Angles(0, math.pi + (at.X - 1.4) * 0.5, 0), holder)
-	end
-	-- шкафы по бокам
-	for _, x in { 3.6 } do -- слева стенд, шкаф там лез бы в кадр
-		for i = -1, 0 do
-			local at = V(x + i * 0.62, 1.15, 0.22)
-			block(room, V(0.58, 2.3, 0.44), at, olive, Enum.Material.Metal)
-			block(room, V(0.03, 0.22, 0.03), at + V(0.2, 0.05, 0.23), GOLD, Enum.Material.Metal)
-			for k = 0, 3 do
-				block(room, V(0.34, 0.02, 0.02), at + V(0, 0.8 - k * 0.07, 0.225), steel)
-			end
-		end
-	end
-
-	-- стенд выбранного ствола: светлый щит с рейками на весь кадр и свой свет,
-	-- без рамок и пушек, чтобы за кнопками ничего не мелькало
-	block(room, V(3.3, 4.4, 0.06), V(SHOW.X, SHOW.Y, -0.01), board, Enum.Material.Metal)
-	for row = -12, 13 do
-		block(room, V(3.2, 0.012, 0.012), V(SHOW.X, SHOW.Y + row * 0.16 - 0.08, 0.025), slat)
-	end
-	glow(room, V(1.6, 0.045, 0.06), V(SHOW.X, SHOW.Y + 1.2, 0.06), C(1.0, 0.95, 0.85))
-	lamp(room, SHOW + V(0, 1.0, 0.2), 4.5, 0.45, C(1.0, 0.94, 0.84))
-
-	-- крючья и таблички под каждым местом: кто на нём висит, решает вкладка
-	self.plates = {}
-	for i, at in PLACES do
-		for _, x in { -0.16, 0.3 } do
-			block(room, V(0.035, 0.035, 0.16), at + V(x, -0.11, 0.07), steel, Enum.Material.Metal)
-		end
-		local plate = block(room, V(0.82, 0.13, 0.03), at + V(-0.22, -0.305, 0.045), steel)
-		local tag = block(room, V(0.42, 0.13, 0.03), at + V(0.42, -0.305, 0.045), steel)
-		self.plates[i] = { name = print_on(plate, "", WHITE, Enum.TextXAlignment.Left),
-			state = print_on(tag, "", GOLD, Enum.TextXAlignment.Right) }
-	end
-	for _, group in Arsenal.CATEGORIES do
-		for i, id in group.list do
-			self.guns[id] = { place = { at = PLACES[i], scale = 1 }, group = group.id, slot = i, pull = 0, key = nil,
-				root = nil, holder = nil, center = Vector3.zero, length = 1, height = 0.3, parts = nil }
-		end
-	end
-
-	local outline = Instance.new("Highlight")
-	outline.FillTransparency = 1
-	outline.OutlineColor = C(1, 1, 1)
-	outline.OutlineTransparency = 0.35
-	outline.DepthMode = Enum.HighlightDepthMode.Occluded
-	outline.Enabled = false
-	outline.Parent = room
-	self.outline = outline
-	self.lamp = lamp(room, V(0, 2, 1.5), 3.2, 0.65, C(1.0, 0.95, 0.88))
-
-	-- пока смотришь на один ствол, стена за ним слегка размыта
 	local blur = Instance.new("DepthOfFieldEffect")
-	blur.FarIntensity = 0.6
+	blur.FarIntensity = 0.48
 	blur.NearIntensity = 0
-	blur.InFocusRadius = 2.5
+	blur.InFocusRadius = 1.7
 	blur.Enabled = false
 	blur.Parent = workspace.CurrentCamera
 	self.blur = blur
 end
 
 function Armory:show()
-	if not self.room then
-		self:build()
-	end
-	self.fresh = self.fresh or not self.shown
-	self.shown = true
+	if self.shown then return end
+	if not self.room then self:build() end
 	self.room.Parent = self.parent
+	self.shown = true
+	self.blur.Enabled = true
 end
 
 function Armory:hide()
-	if not self.shown then
-		return
-	end
+	if not self.shown then return end
 	self.shown = false
-	self.focused, self.spin = nil, 0
-	self.outline.Enabled, self.blur.Enabled = false, false
+	self.spin = 0
+	self.blur.Enabled = false
 	self.room.Parent = nil
 end
 
--- Перевесить стволы, если поменялись обвесы, раскраска или покупки.
--- mods: что сейчас должно быть на каждом (с примеркой)
-function Armory:sync(profile, mods: { [string]: { [string]: string } }, group: string?)
-	group = group or self.group or Arsenal.CATEGORIES[1].id
-	if group ~= self.group then
-		self.group, self.fresh = group, true
-		for _, gun in self.guns do
-			if gun.holder then
-				gun.holder.Parent = if gun.group == group then self.room else nil
-				gun.drawn = nil
-			end
-		end
-		for i, plate in self.plates do
-			plate.name.Text, plate.state.Text = "", ""
-		end
+-- В кадре всегда одно оружие. Обновляем его при смене обвеса или скина.
+function Armory:focus(id: string, equipped: { [string]: string })
+	local key = key_of(id, equipped)
+	local previous = self.gun
+	if previous and previous.key == key then return end
+	if previous then
+		previous.root:destroy()
+		previous.holder:Destroy()
 	end
-	for id, gun in self.guns do
-		-- стволы других вкладок не строим, пока на них не посмотрят
-		if gun.group ~= group then
-			continue
-		end
-		local equipped = mods[id] or {}
-		local key = key_of(id, equipped)
-		if key ~= gun.key then
-			gun.key = key
-			if gun.root then
-				gun.root:destroy()
-				gun.holder:Destroy()
-			end
-			gun.holder = Instance.new("Model")
-			gun.holder.Name = id
-			gun.holder.Parent = self.room
-			gun.root, gun.parts = Armory.model(id, equipped)
-			local low, high = Armory.bounds(gun.root)
-			gun.center = (low + high) / 2
-			gun.length = high.Z - low.Z
-			gun.height = high.Y - low.Y
-			-- мелкое крупнее, чтобы не терялось, длинное помещалось в свою половину щита
-			gun.place.scale = clamp(min(1.6 / gun.length, 0.46 / gun.height), 0.75, 1.3)
-			gun.drawn = nil
-			if self.focused == id then
-				self.outline.Adornee = gun.holder
-			end
-		end
-		local owned = profile.owned[id] == true
-		local text = if owned then "OWNED" else `{Arsenal.GUNS[id].price} SKULLS`
-		local plate = self.plates[gun.slot]
-		local name = Arsenal.GUNS[id].title:upper()
-		if plate.name.Text ~= name then
-			plate.name.Text = name
-		end
-		if plate.state.Text ~= text then
-			plate.state.Text = text
-			plate.state.TextColor3 = if owned then C(0.5, 0.92, 0.55) else GOLD
-		end
+	if not previous or previous.id ~= id then
+		self.spin = 0
+		self.clock = 0
 	end
-end
-
--- Какой ствол сейчас вынут из стены (nil: общий вид)
-function Armory:focus(id: string?)
-	if id == self.focused then
-		return
-	end
-	self.focused = id
-	self.spin = 0
-	local gun = id and self.guns[id]
-	self.outline.Adornee = if gun then gun.holder else nil
-	self.outline.Enabled = gun ~= nil
+	local holder = Instance.new("Model")
+	holder.Name = id
+	local root = Armory.model(id, equipped)
+	local low, high = Armory.bounds(root)
+	self.gun = {
+		key = key, id = id, root = root, holder = holder, center = (low + high) / 2,
+		length = high.Z - low.Z, height = high.Y - low.Y,
+	}
+	holder.Parent = self.room
 end
 
 function Armory:drag(amount: number)
@@ -390,69 +239,24 @@ function Armory:drag(amount: number)
 end
 
 function Armory:step(delta: number, camera: CFrame)
-	if not self.shown then
-		return
-	end
 	self.clock += delta
-	for id, gun in self.guns do
-		if gun.group ~= self.group then
-			continue
-		end
-		local want = if self.focused == id then 1 else 0
-		if self.fresh and want == 1 then
-			-- вошёл в оружейную: ствол уже на стенде
-			gun.pull = 1
-		end
-		gun.pull += (want - gun.pull) * (1 - math.exp(-10 * delta))
-		if abs(want - gun.pull) < 0.002 then
-			gun.pull = want
-		end
-		if not gun.root then
-			continue
-		end
-		local chosen = self.focused == id
-		-- неподвижные не переставляем каждый кадр
-		if gun.drawn == gun.pull and not chosen then
-			continue
-		end
-		gun.drawn = gun.pull
-		local k = gun.place.scale
-		-- боком, дулом влево; вынутый покачивается, чтобы был виден объём
-		local yaw = math.pi / 2 + (if chosen then (sin(self.clock * 0.6) * 0.3 + self.spin) * gun.pull else 0)
-		local at = ORIGIN + (gun.place.at + V(0, 0, WALL_Z)):Lerp(SHOW, gun.pull)
-		local base = CFrame.new(at) * CFrame.Angles(0.12 * gun.pull, 0, 0) * CFrame.Angles(0, yaw, 0)
-		gun.root.scale = V(k, k, k)
-		gun.root:render(base * CFrame.new(-gun.center * k), gun.holder)
-	end
-	self.fresh = false
-	local chosen = self.focused and self.guns[self.focused]
-	local at = if chosen then ORIGIN + SHOW + V(-0.5, 0.45, 0.8) else ORIGIN + V(0, 1.9, 2.6)
-	self.lamp.CFrame = Mathx.studs(CFrame.new(at))
-	self.blur.Enabled = chosen ~= nil
-	if chosen then
-		self.blur.FocusDistance = (camera.Position - (ORIGIN + SHOW)).Magnitude * S
-	end
+	local gun = self.gun
+	local k = self.fit * (1 - 0.045 * math.exp(-17 * self.clock))
+	local yaw = math.pi / 2 + sin(self.clock * 0.6) * 0.3 + self.spin
+	local base = CFrame.new(ORIGIN) * CFrame.Angles(0.12, 0, 0) * CFrame.Angles(0, yaw, 0)
+	gun.root.scale = V(k, k, k)
+	gun.root:render(base * CFrame.new(-gun.center * k), gun.holder)
+	self.blur.FocusDistance = (camera.Position - ORIGIN).Magnitude * S
 end
 
--- Где стоит камера: from..to доли ширины экрана под ствол, middle и tall:
--- где по высоте его середина и сколько высоты ему отдано
+-- Масштабируем только оружие, чтобы верстак не прыгал при смене модели.
 function Armory:view(aspect: number, from: number, to: number, middle: number, tall: number): (CFrame, number)
-	local t = 2 * tan(rad(FOV / 2))
-	local span = max(to - from, 0.2)
-	local width, height, cx, cy, z = 4.6, 2.75, 0, 1.78, 0
-	local gun = self.focused and self.guns[self.focused]
-	if not gun then
-		local distance = clamp(max(width / (t * aspect * span), height / t), 0.8, 7.4)
-		local shift = ((from + to) / 2 - 0.5) * t * distance * aspect
-		return CFrame.new(ORIGIN + V(cx - shift, cy + 0.02, z + distance)), FOV
-	end
-	local k = gun.place.scale
-	width = max(gun.length * k / 0.85, 0.8)
-	height = max(gun.height * k * 1.25, 0.45)
-	local distance = clamp(max(width / (t * aspect * span), height / (t * tall)), 0.8, 7.4)
-	local shift = ((from + to) / 2 - 0.5) * t * distance * aspect
-	local lift = (middle - 0.5) * t * distance
-	return CFrame.new(ORIGIN + SHOW + V(-shift, lift, distance)), FOV
+	local distance = 3.2
+	local height = 2 * tan(rad(FOV / 2)) * distance
+	local width = height * aspect
+	local gun = self.gun
+	self.fit = min(width * (to - from) * 0.84 / gun.length, height * tall * 0.8 / gun.height, 2 / gun.length)
+	return CFrame.new(ORIGIN + V((0.5 - (from + to) / 2) * width, (middle - 0.5) * height, distance)), FOV
 end
 
 return Armory

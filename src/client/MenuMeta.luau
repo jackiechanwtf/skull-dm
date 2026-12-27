@@ -1,28 +1,26 @@
 -- Хаб и всё, ради чего возвращаются: профиль с уровнем, панель «сегодня»,
 -- ежедневная награда, задания, подарки за время, коды и топ игроков
 local Players = game:GetService("Players")
+local GuiService = game:GetService("GuiService")
 
-local Config = require(script.Parent.Config)
-local Input = require(script.Parent.Input)
+local Theme = require(script.Parent.Theme)
 local Meta = require(script.Parent.Meta)
 local Skins = require(script.Parent.Skins)
-local Cases = require(script.Parent.Cases)
 local Arsenal = require(script.Parent.Arsenal)
 local Utility = require(script.Parent.Utility)
 
 local C = Color3.new
 local floor, ceil, max = math.floor, math.ceil, math.max
 
-local ACCENT = C(1.0, 0.74, 0.16)
-local TEXT = C(0.94, 0.95, 0.97)
-local MUTED = C(0.64, 0.68, 0.76)
-local PANEL = C(0.055, 0.065, 0.095)
-local INK = C(0.08, 0.07, 0.05)
+local ACCENT = Theme.Highlight
+local TEXT = Theme.Text
+local MUTED = Theme.Muted
+local PANEL = Theme.Panel
 local WHITE = C(1, 1, 1)
 local BLACK = C(0, 0, 0)
-local GOOD = C(0.5, 0.92, 0.55)
+local GOOD = Theme.Highlight
 local RED = C(1.0, 0.2, 0.16)
-local BLUE = C(0.25, 0.62, 1.0)
+local BLUE = Theme.Shield
 
 local function clock(seconds: number): string
 	seconds = max(ceil(seconds), 0)
@@ -36,7 +34,7 @@ return function(Menu, kit)
 	local frame, corner, label, title, skull_icon, make = kit.frame, kit.corner, kit.label, kit.title, kit.skull_icon, kit.make
 
 	local function bold(node)
-		node.Font = Enum.Font.SourceSansBold
+		node.FontFace = Theme.Bold
 		return node
 	end
 
@@ -50,19 +48,15 @@ return function(Menu, kit)
 	end
 
 	local function card(parent, x, y, w, h, edge: Color3?, transparency: number?)
-		local node = frame(parent, x, y, w, h, PANEL, transparency or 0.14)
-		corner(node, 8)
-		if edge then
-			make("UIStroke", node, { Color = edge, Thickness = 2 })
-		end
+		local node = frame(parent, x, y, w, h, if edge then PANEL:Lerp(edge, 0.16) else PANEL, transparency or 0.22)
+		corner(node, 14)
 		return node
 	end
 
 	local function level_badge(parent, x, y, size: number, level: number)
 		local _, color = Meta.rank(level)
 		local node = frame(parent, x, y, size, size, color:Lerp(BLACK, 0.72))
-		corner(node, 8)
-		make("UIStroke", node, { Color = color, Thickness = 2 })
+		corner(node, 10)
 		label(node, "LVL", 10, color, 0, 4, size, 14, "center")
 		bold(label(node, tostring(level), size * 0.42, WHITE, 0, 14, size, size - 16, "center"))
 		return node
@@ -98,8 +92,7 @@ return function(Menu, kit)
 		if not self.toast_node then
 			local node = frame(self.root, 0, 0, 520, 40, PANEL, 0.04)
 			node.ZIndex = 60
-			corner(node, 8)
-			make("UIStroke", node, { Color = ACCENT, Thickness = 2 })
+			corner(node, 12)
 			self.toast_node = node
 			self.toast_label = bold(label(node, "", 17, WHITE, 0, 0, 520, 40, "center"))
 		end
@@ -121,11 +114,8 @@ return function(Menu, kit)
 		if not meta or self.state ~= "main" then
 			return
 		end
-		-- один раз за заход: награду дня сразу под руку
-		if meta.daily.ready and not self.daily_offered and self.page == "" then
-			self.daily_offered = true
-			self.popup = "daily"
-		elseif not meta.daily.ready and self.popup == "daily" then
+		-- Забрать награду можно по кнопке, персонаж остаётся виден при входе.
+		if not meta.daily.ready and self.popup == "daily" then
 			self.popup = nil
 		end
 		local name = self.visible_screen
@@ -162,21 +152,6 @@ return function(Menu, kit)
 		end
 	end
 
-	-- Плитка в хабе: крупное название, мелкая подпись и красная точка, если есть что забрать
-	function Menu:tile(parent, x, y, w, h, name: string, note: string, dot: boolean, color: Color3, action)
-		local button = self:button(parent, x, y, w, h, "", action, 16, "left")
-		local edge = frame(button, 0, 8, 4, h - 16, color)
-		corner(edge, 2)
-		bold(label(button, name, 19, WHITE, 16, 8, w - 24, 24))
-		local under = label(button, note, 12, MUTED, 16, h - 26, w - 24, 18)
-		if dot then
-			local mark = frame(button, w - 18, 7, 11, 11, RED)
-			corner(mark, 6)
-			make("UIStroke", mark, { Color = WHITE, Thickness = 1.5 })
-		end
-		return button, under
-	end
-
 	local function quests_done(meta): (number, number)
 		local done = 0
 		for _, quest in meta.quests do
@@ -197,80 +172,40 @@ return function(Menu, kit)
 		return nil
 	end
 
-	function Menu:profile_card(parent, x, y, w)
-		local meta, profile = self.ctx.online.meta, self.ctx.online.profile
-		local node = card(parent, x, y, w, 76)
+	local function progress(menu, screen, x, y)
+		local meta, profile = menu.ctx.online.meta, menu.ctx.online.profile
+		local pane = Theme.glass(frame(screen, x, y, 294, 190, PANEL, 0.23), 24)
 		local level, into, need = Meta.level(meta and meta.xp or 0)
-		local rank, color = Meta.rank(level)
-		level_badge(node, 10, 11, 54, level)
-		bold(label(node, rank, 17, color, 74, 8, 130, 22))
-		bar(node, 74, 38, w - 86, 8, into / need, color)
-		label(node, `{into} / {need} XP`, 12, MUTED, 74, 50, 140, 18)
-		label(node, "to level " .. (level + 1), 12, MUTED, w - 112, 50, 100, 18, "right")
-		-- черепа в банке справа сверху
-		skull_icon(node, w - 24, 20, 0.85)
-		bold(label(node, if profile.loaded then tostring(profile.skulls) else "...", 19, C(1.0, 0.82, 0.3), w - 120, 8, 80, 24, "right"))
-		return node
-	end
-
-	function Menu:today(parent, x, y, w)
-		local meta = self.ctx.online.meta
-		local node = card(parent, x, y, w, 420)
-		bold(label(node, "TODAY", 20, WHITE, 16, 10, 120, 26))
-		if not meta then
-			label(node, "Loading your progress...", 14, MUTED, 16, 48, w - 32, 22)
-			return
-		end
-		label(node, "reasons to stay", 12, MUTED, w - 136, 14, 120, 18, "right")
-		-- награда дня
-		local daily = meta.daily
-		bold(label(node, "DAILY REWARD", 14, ACCENT, 16, 48, 160, 20))
-		label(node, `day {daily.day} of 7`, 12, MUTED, w - 116, 49, 100, 18, "right")
-		local pip = floor((w - 32 - 6 * 5) / 7)
-		for i = 1, 7 do
-			local taken = i < daily.day or (i == daily.day and not daily.ready)
-			local box = frame(node, 16 + (i - 1) * (pip + 5), 74, pip, 22, if taken then GOOD:Lerp(BLACK, 0.35) else WHITE,
-				if taken then 0 else 0.9)
-			corner(box, 4)
-			if i == daily.day and daily.ready then
-				make("UIStroke", box, { Color = ACCENT, Thickness = 2 })
+		local rank = Meta.rank(level)
+		bold(label(pane, `Lv. {level}   {rank}`, 15, WHITE, 18, 12, 164, 24))
+		bold(label(pane, if profile.loaded then tostring(profile.skulls) else "...", 15, WHITE, 184, 12, 66, 24, "right"))
+		skull_icon(pane, 267, 24, 0.78)
+		bar(pane, 18, 43, 258, 5, into / need, Theme.Gold)
+		label(pane, `{into} / {need} XP`, 12, MUTED, 18, 52, 112, 18)
+		local done, total = 0, 3
+		if meta then
+			done, total = quests_done(meta)
+			local _, gift, left = next_gift(meta)
+			if gift then
+				label(pane, `+{gift.xp} XP in {clock(left)}`, 12, MUTED, 132, 52, 144, 18, "right")
 			end
-			label(box, tostring(i), 12, if taken then WHITE elseif i == 7 then C(0.85, 0.55, 1.0) else TEXT, 0, 0, pip, 22, "center")
 		end
-		if daily.ready then
-			self:button(node, 16, 104, w - 32, 36, "CLAIM REWARD", function()
-				self.ctx.online:claim_daily()
-			end, 18, "center", true)
+		menu:button(pane, 14, 81, 130, 42, `Quests  {done}/{total}`, function()
+			menu:open_page("quests")
+		end, 15, "center", false, "soft")
+		menu:button(pane, 150, 81, 130, 42, "Rewards", function()
+			menu:open_page("rewards")
+		end, 15, "center", false, "soft")
+		local ready = meta and meta.daily.ready
+		if ready then
+			menu:button(pane, 14, 131, 266, 44, `Day {meta.daily.day}   ·   Claim daily reward`, function()
+				menu.popup = "daily"
+				menu:rebuild()
+			end, 15, "center", true)
 		else
-			local box = frame(node, 16, 104, w - 32, 36, WHITE, 0.93)
-			corner(box, 6)
-			self:ticking(label(box, "", 13, MUTED, 0, 0, w - 32, 36, "center"), function()
-				return "Claimed. Next one in " .. clock(86400 - os.time() % 86400)
+			menu:ticking(label(pane, "", 13, MUTED, 14, 131, 266, 44, "center"), function()
+				return if meta then "Daily reward in " .. clock(86400 - os.time() % 86400) else "Loading rewards…"
 			end)
-		end
-		-- подарок за время
-		bold(label(node, "PLAYTIME GIFT", 14, ACCENT, 16, 154, 160, 20))
-		local _, gift, left = next_gift(meta)
-		if gift then
-			label(node, `+{gift.xp} XP`, 12, MUTED, w - 116, 155, 100, 18, "right")
-			bar(node, 16, 180, w - 32, 10, 1 - left / (gift.minutes * 60), BLUE)
-			label(node, `{gift.minutes} min gift: {clock(left)} of play left`, 12, TEXT, 16, 194, w - 32, 18)
-		else
-			label(node, "All gifts collected. New ones tomorrow", 13, GOOD, 16, 180, w - 32, 22)
-		end
-		-- задания
-		bold(label(node, "QUESTS", 14, ACCENT, 16, 224, 120, 20))
-		self:ticking(label(node, "", 12, MUTED, w - 156, 225, 140, 18, "right"), function()
-			return "new in " .. clock(86400 - os.time() % 86400)
-		end)
-		for i, entry in meta.quests do
-			local quest = Meta.quest(entry.id)
-			local at = 248 + (i - 1) * 50
-			label(node, quest.text, 13, if entry.claimed then GOOD else TEXT, 16, at, w - 80, 18)
-			label(node, if entry.claimed then "✓" else `{entry.progress}/{quest.goal}`, 13,
-				if entry.claimed then GOOD else MUTED, w - 76, at, 60, 18, "right")
-			bar(node, 16, at + 22, w - 32, 6, if entry.claimed then 1 else entry.progress / quest.goal, if entry.claimed then GOOD else ACCENT)
-			label(node, `+{quest.xp} XP  +{quest.skulls} skulls`, 11, MUTED, 16, at + 30, w - 32, 14)
 		end
 	end
 
@@ -310,96 +245,72 @@ return function(Menu, kit)
 			local node = card(parent, x + (i - 1) * (each + 8), y, each, 138, if now then ACCENT else nil,
 				if now then 0.02 else 0.3)
 			if now then
-				node.BackgroundColor3 = C(0.2, 0.15, 0.05)
+				node.BackgroundColor3 = PANEL:Lerp(Theme.Accent, 0.34)
 			end
-			bold(label(node, `DAY {i}`, 13, if now then ACCENT else MUTED, 0, 8, each, 18, "center"))
-			skull_icon(node, each // 2, 46, 1.15)
-			bold(label(node, `+{reward.skulls}`, 17, WHITE, 0, 64, each, 22, "center"))
-			label(node, `+{reward.xp} XP`, 12, BLUE, 0, 86, each, 18, "center")
-			if reward.skin then
-				bold(label(node, "+ SKIN", 12, C(0.8, 0.45, 1.0), 0, 104, each, 16, "center"))
-			end
+			bold(label(node, `Day {i}`, 14, if now then Theme.Gold else MUTED, 0, 8, each, 20, "center"))
 			if taken then
-				bold(label(node, "✓", 20, GOOD, 0, 114, each, 22, "center"))
-			elseif now then
-				bold(label(node, "TODAY", 11, ACCENT, 0, 118, each, 16, "center"))
+				bold(label(node, "✓", 23, GOOD, 0, 32, each, 28, "center"))
+			else
+				skull_icon(node, each / 2, 46, 1.15)
 			end
+			bold(label(node, `+{reward.skulls}`, 18, WHITE, 0, 64, each, 22, "center"))
+			label(node, `+{reward.xp} XP`, 12, BLUE, 0, 87, each, 17, "center")
+			label(node, if reward.skin then "+ Outfit" elseif taken then "Claimed" elseif now then "Today" else "",
+				12, if reward.skin then Theme.Gold else ACCENT, 0, 109, each, 19, "center")
 		end
 	end
 
 	-- Хаб -------------------------------------------------------------------
 
+	-- Центр всей строки остаётся на оси персонажа и кнопки Deploy.
+	local function navigation(menu, screen, y)
+		local width = 810
+		local bar = Theme.glass(frame(screen, (menu.w - width) / 2, y, width, 54, PANEL, 0.21), 27)
+		label(bar, Theme.GameTitle, 21, WHITE, 22, 0, 140, 54).FontFace = Theme.Display
+		local function tab(at, w, name, page)
+			menu:button(bar, at, 5, w, 44, name, function()
+				menu:open_page(page)
+			end, 16, "center", false, "tab")
+		end
+		tab(162, 102, "Armory", "gunsmith")
+		tab(264, 82, "Shop", "shop")
+		tab(346, 92, "Utility", "utility")
+		tab(438, 124, "Skin Cases", "cases")
+		tab(562, 139, "Leaderboard", "top")
+		tab(701, 103, "Settings", "settings")
+	end
+
+	local function loadout(menu, screen, y)
+		local profile = menu.ctx.online.profile
+		local pane = Theme.glass(frame(screen, 30, y, 374, 190, PANEL, 0.23), 24)
+		local count = menu.ctx.online:count()
+		menu.shown_count = count
+		label(pane, "Deathmatch", 27, WHITE, 18, 11, 225, 34).FontFace = Theme.Display
+		label(pane, `City, Bank, Club   ·   {count} online`, 13, MUTED, 19, 44, 226, 18)
+		menu:button(pane, 228, 14, 132, 44, `Invite +{floor(Meta.FRIEND_BONUS * 100)}% XP`, function()
+			menu:invite()
+		end, 14, "center", false, "soft")
+		bold(label(pane, "Current loadout", 14, TEXT, 19, 69, 200, 21))
+		for i = 1, 4 do
+			local id = if i == 4 then Utility.equipped() else profile.loadout[i]
+			local name = if i == 4 then Utility.info().title else Arsenal.GUNS[id].title
+			local cell = frame(pane, 14 + (i - 1) * 88, 98, 82, 78, BLACK, 0.69)
+			corner(cell, 13)
+			menu:gear_icon(cell, id, profile.mods[id], 3, 5, 76, 43)
+			local caption = label(cell, name, 12, TEXT, 4, 48, 74, 26, "center")
+			caption.TextWrapped, caption.TextScaled = true, true
+			make("UITextSizeConstraint", caption, { MinTextSize = 9, MaxTextSize = 12 })
+		end
+	end
+
 	function Menu:build_main(screen)
-		self:shade(screen, 560)
-		local top = max(floor((self.h - 648) / 2), 0)
-		local x, w = 56, 332
-		local online = self.ctx.online
-		local meta = online.meta
-		-- логотип
-		-- на телефоне в углу кнопка Roblox, поэтому название чуть правее
-		local gap = if Input.touch then 60 else 0
-		skull_icon(screen, x + gap + 22, top + 46, 1.75)
-		title(screen, "SKULL DM", 50, x + gap + 54, top + 14, 300, 62)
-		local count = online:count()
-		self.shown_count = count
-		label(screen, `movement deathmatch  •  city, bank, club  •  {count} online`, 13, MUTED, x + gap + 2, top + 80, 420, 20)
-		self:profile_card(screen, x, top + 106, w)
-
-		local play = self:button(screen, x, top + 190, w, 68, "", function()
-			self:deploy()
-		end, 30, "center", true)
-		bold(label(play, if self.deploying then "DEPLOYING..." else "DEPLOY", 32, INK, 0, 6, w, 40, "center"))
-		label(play, "jump into the fight", 13, INK, 0, 44, w, 18, "center")
-
-		local done, total = 0, 3
-		if meta then
-			done, total = quests_done(meta)
-		end
-		local tiles = {
-			{ "ARMORY", "guns and attachments", false, C(1.0, 0.55, 0.2), function() self:open_page("gunsmith") end },
-			{ "SHOP", "outfits and gun skins", false, C(0.75, 0.45, 1.0), function() self:open_page("shop") end },
-			{ "UTILITY", "hook, flash, stim", false, BLUE, function() self:open_page("utility") end },
-			{ "REWARDS", "daily, gifts, codes", meta ~= nil and meta.daily.ready, ACCENT, function() self:open_page("rewards") end },
-			{ "QUESTS", `{done} of {total} done today`, false, GOOD, function() self:open_page("quests") end },
-			{ "LEADERBOARD", "top killers", false, RED, function() self:open_page("top") end },
-		}
-		local half = (w - 8) // 2
-		for i, entry in tiles do
-			local at_x = x + ((i - 1) % 2) * (half + 8)
-			local at_y = top + 268 + ((i - 1) // 2) * 66
-			self:tile(screen, at_x, at_y, half, 58, entry[1], entry[2], entry[3], entry[4], entry[5])
-		end
-		-- кейсы отдельной широкой плиткой: ради них и копят черепа
-		local crate = self:button(screen, x, top + 466, w, 44, "", function()
-			self:open_page("cases")
-		end, 18)
-		local purple = Cases.style("unusual").color
-		crate.BackgroundColor3, crate.BackgroundTransparency = purple, 0.45
-		local gem = frame(crate, 18, 15, 14, 14, WHITE)
-		gem.Rotation = 45
-		bold(label(crate, "SKIN CASES", 19, WHITE, 44, 0, 200, 44))
-		bold(label(crate, tostring(Cases.PRICE), 17, WHITE, w - 90, 0, 48, 44, "right"))
-		skull_icon(crate, w - 26, 22, 0.75)
-		self:button(screen, x, top + 516, half, 46, "SETTINGS", function()
-			self:open_page("settings")
-		end, 18)
-		local invite = self:button(screen, x + half + 8, top + 516, half, 46, "", function()
-			self:invite()
-		end, 18)
-		invite.BackgroundColor3, invite.BackgroundTransparency = BLUE, 0.35
-		bold(label(invite, "INVITE", 18, WHITE, 16, 0, 90, 46))
-		bold(label(invite, `+{floor(Meta.FRIEND_BONUS * 100)}% XP`, 14, C(0.85, 0.95, 1.0), half - 88, 0, 76, 46, "right"))
-
-		-- с чем уйдёшь в бой
-		local loadout = online.profile.loadout
-		label(screen, "YOU DEPLOY WITH", 12, ACCENT, x, top + 574, w, 16)
-		local gadget = if Input.touch then "+" else Config.key_name("utility")
-		label(screen, `1  {Arsenal.GUNS[loadout[1]].title}    2  {Arsenal.GUNS[loadout[2]].title}    3  {Arsenal.GUNS[loadout[3]].title}    {gadget}  {Utility.info().title}`,
-			13, TEXT, x, top + 592, 520, 18)
-
-		self:today(screen, self.w - 356, top + 106, 300)
-		label(screen, "Every kill is a skull and XP. Level up to unlock skins you can't buy", 13, MUTED, x, self.h - 28, 700, 20)
-
+		local inset = GuiService:GetGuiInset()
+		navigation(self, screen, max(16, ceil(inset.Y / self.k) + 6))
+		local bottom = self.h - 26
+		loadout(self, screen, bottom - 190)
+		progress(self, screen, self.w - 324, bottom - 190)
+		self:button(screen, (self.w - 268) / 2, bottom - 62, 268, 62,
+			if self.deploying then "Deploying…" else "Deploy", function() self:deploy() end, 28, "center", true, "deploy")
 		if self.popup == "daily" then
 			self:daily_popup(screen)
 		end
@@ -416,78 +327,77 @@ return function(Menu, kit)
 	end
 
 	function Menu:build_rewards(screen)
-		local w, h = 880, 520
-		local panel = self:page_window(screen, "REWARDS", w, h)
-		local meta = self.ctx.online.meta
-		local tabs = { { "daily", "Daily" }, { "playtime", "Playtime" }, { "codes", "Codes" }, { "levels", "Level rewards" } }
-		for i, tab in tabs do
-			self:button(panel, 30 + (i - 1) * 154, 72, 146, 36, tab[2], function()
+		local panel = self:window(screen, 896, 504, 0.22)
+		title(panel, "Rewards", 32, 24, 21, 220, 42)
+		self:button(panel, 24, 437, 162, 42, "Back", function() self:close_page() end, 16, "center", false, "soft")
+		for i, tab in { { "daily", "Daily" }, { "playtime", "Playtime" }, { "levels", "Unlocks" }, { "codes", "Codes" } } do
+			local active = self.rtab == tab[1]
+			self:button(panel, 20, 91 + (i - 1) * 55, 166, 48, tab[2], function()
 				self.rtab, self.code_message = tab[1], nil
 				self:rebuild()
-			end, 17, "center", self.rtab == tab[1])
+			end, 17, "left", active, if not active then "tab" else nil)
 		end
+		local meta = self.ctx.online.meta
+		local body = frame(panel, 218, 26, 650, 452)
 		if not meta then
-			label(panel, "Loading your progress...", 16, MUTED, 30, 140, 400, 24)
+			label(body, "Loading progress…", 16, MUTED, 0, 0, 650, 50)
 			return
 		end
+		local function head(name, note)
+			title(body, name, 25, 0, 0, 640, 38)
+			label(body, note, 14, MUTED, 0, 40, 650, 26)
+		end
 		if self.rtab == "daily" then
-			label(panel, "One reward a day. Seven days in a row gives the Nightshift skin; a missed day starts over", 14, MUTED, 30, 128, 800, 20)
-			self:days(panel, 30, 164, w - 60, meta)
+			head(`Day {meta.daily.day} of 7`, "Collect seven days in a row to unlock the Nightshift outfit.")
+			self:days(body, 0, 96, 650, meta)
+			local gift = Meta.DAILY[meta.daily.day]
+			local summary = card(body, 0, 260, 650, 104)
+			bold(label(summary, "Today's reward", 17, WHITE, 20, 17, 290, 28))
+			label(summary, `+{gift.xp} XP    +{gift.skulls} skulls`, 16, Theme.Gold, 20, 50, 290, 26)
 			if meta.daily.ready then
-				self:button(panel, 30, 330, w - 60, 56, `CLAIM DAY {meta.daily.day}`, function()
+				self:button(summary, 373, 26, 255, 52, "Claim reward", function()
 					self.ctx.online:claim_daily()
 					self.sounds.bought:play()
-				end, 26, "center", true)
+				end, 18, "center", true)
 			else
-				local box = card(panel, 30, 330, w - 60, 56)
-				self:ticking(label(box, "", 18, MUTED, 0, 0, w - 60, 56, "center"), function()
-					return "Claimed today. Next reward in " .. clock(86400 - os.time() % 86400)
+				self:ticking(label(summary, "", 16, ACCENT, 312, 22, 312, 60, "right"), function()
+					return "Next reward in " .. clock(86400 - os.time() % 86400)
 				end)
 			end
+			label(body, "Miss a day and your streak starts over.", 14, MUTED, 0, 390, 650, 27)
 		elseif self.rtab == "playtime" then
-			label(panel, "Gifts arrive by themselves while you are in a match. The clock resets every day", 14, MUTED, 30, 128, 800, 20)
+			head("Playtime gifts", "Earned automatically during matches. Progress resets daily.")
 			for i, gift in Meta.GIFTS do
-				local cw = floor((w - 60 - 24) / 3)
-				local node = card(panel, 30 + ((i - 1) % 3) * (cw + 12), 164 + ((i - 1) // 3) * 160, cw, 146,
-					if meta.gifts[i] then GOOD else nil, 0.25)
-				bold(label(node, `{gift.minutes} MINUTES`, 22, WHITE, 0, 14, cw, 28, "center"))
-				bold(label(node, `+{gift.xp} XP`, 18, BLUE, 0, 48, cw, 24, "center"))
-				label(node, `+{gift.skulls} skulls`, 15, ACCENT, 0, 72, cw, 20, "center")
-				if meta.gifts[i] then
-					bold(label(node, "✓ RECEIVED", 16, GOOD, 0, 108, cw, 24, "center"))
-				else
-					local left = max(gift.minutes * 60 - meta.seconds, 0)
-					bar(node, 20, 106, cw - 40, 8, 1 - left / (gift.minutes * 60), BLUE)
-					label(node, clock(left) .. " of play left", 12, MUTED, 0, 118, cw, 18, "center")
-				end
+				local claimed = meta.gifts[i]
+				local node = card(body, 0, 78 + (i - 1) * 62, 650, 54, if claimed then ACCENT else nil)
+				local left = max(gift.minutes * 60 - meta.seconds, 0)
+				bold(label(node, `{gift.minutes} min`, 17, TEXT, 18, 0, 95, 54))
+				label(node, `+{gift.xp} XP    +{gift.skulls} skulls`, 15, Theme.Gold, 130, 0, 270, 54)
+				label(node, if claimed then "Received" else clock(left) .. " left", 15,
+					if claimed then ACCENT else MUTED, 416, 0, 212, 54, "right")
 			end
 		elseif self.rtab == "codes" then
-			label(panel, "Type a code and press REDEEM. New codes come with updates", 14, MUTED, 30, 128, 800, 20)
-			local box = make("TextBox", panel, {
-				Position = UDim2.fromOffset(30, 170), Size = UDim2.fromOffset(520, 56), BorderSizePixel = 0,
-				BackgroundColor3 = WHITE, BackgroundTransparency = 0.9, Font = Enum.Font.SourceSansBold,
-				Text = "", PlaceholderText = "ENTER CODE HERE", PlaceholderColor3 = MUTED, TextColor3 = WHITE,
-				TextSize = 26, ClearTextOnFocus = false,
+			head("Redeem a code", "Enter a code to add its rewards to your account.")
+			local box = make("TextBox", body, {
+				Position = UDim2.fromOffset(0, 100), Size = UDim2.fromOffset(418, 58), BorderSizePixel = 0,
+				BackgroundColor3 = BLACK, BackgroundTransparency = 0.6, FontFace = Theme.Bold,
+				Text = "", PlaceholderText = "Enter code", PlaceholderColor3 = MUTED, TextColor3 = WHITE,
+				TextSize = 21, ClearTextOnFocus = false,
 			})
-			corner(box, 8)
+			corner(box, 14)
 			self.code_box = box
-			self:button(panel, 562, 170, 288, 56, "REDEEM", function()
-				local text = self.code_box.Text
-				if text ~= "" then
-					self.ctx.online:code(text)
-				end
-			end, 24, "center", true)
-			if self.code_message then
-				bold(label(panel, self.code_message, 18, if self.code_ok then GOOD else RED, 30, 240, 700, 26))
-			end
-			local tip = card(panel, 30, 290, w - 60, 150, nil, 0.4)
-			bold(label(tip, "FIRST CODE FOR EVERYONE", 14, ACCENT, 20, 16, 400, 20))
-			bold(label(tip, "SKULLDM", 40, WHITE, 20, 46, 400, 48))
-			label(tip, "300 XP and 25 skulls, once per player", 15, MUTED, 20, 102, 500, 22)
+			self:button(body, 432, 100, 218, 58, "Redeem", function()
+				if box.Text ~= "" then self.ctx.online:code(box.Text) end
+			end, 18, "center", true)
+			label(body, self.code_message or "", 16, if self.code_ok then GOOD else RED, 0, 170, 650, 40).TextWrapped = true
+			local tip = card(body, 0, 252, 650, 128)
+			label(tip, "Welcome code", 14, MUTED, 21, 14, 220, 20)
+			title(tip, "SKULLDM", 25, 20, 39, 274, 34)
+			label(tip, "300 XP and 25 skulls, once per player", 14, Theme.Gold, 21, 82, 360, 22)
+			self:button(tip, 427, 40, 202, 48, "Use code", function() box.Text = "SKULLDM" end, 16, "center", false, "soft")
 		else
 			local level = Meta.level(meta.xp)
-			label(panel, `You are level {level}. Every level gives {Meta.LEVEL_SKULLS} skulls, and these skins unlock only by playing`,
-				14, MUTED, 30, 128, 800, 20)
+			head(`Level {level}`, `Each level grants {Meta.LEVEL_SKULLS} skulls. These skins unlock by playing.`)
 			local rows = {}
 			for _, kind in { "character", "weapon" } do
 				for i, look in (if kind == "character" then Skins.CHARACTERS else Skins.GUNS) do
@@ -499,28 +409,19 @@ return function(Menu, kit)
 			table.sort(rows, function(a, b)
 				return a.at < b.at
 			end)
-			for n, row in rows do
+			for i, row in rows do
+				local item = card(body, 0, 76 + (i - 1) * 62, 650, 56)
 				local look = row.look
-				local y = 160 + (n - 1) * 49
-				local node = card(panel, 30, y, w - 60, 43, nil, 0.3)
-				local outfit = if row.kind == "character" then Skins.look(row.index) else nil
-				local colors = if outfit
-					then { outfit.jacket, outfit.shirt, outfit.tie }
-					else { look.metal, look.wood, look.accent }
-				for k, color in colors do
-					frame(node, 10 + (k - 1) * 12, 9, 10, 25, color)
-				end
-				bold(label(node, look.name, 18, WHITE, 56, 0, 200, 43))
-				label(node, if row.kind == "character" then "character skin" else "gun skin", 13, MUTED, 250, 0, 160, 43)
-				label(node, if look.streak then "7 days in a row" else `level {look.level}`, 15, ACCENT, 430, 0, 160, 43)
-				local owned = self:skin_owned(row.kind, row.index)
-				if owned then
-					bold(label(node, "✓ UNLOCKED", 15, GOOD, w - 220, 0, 140, 43, "right"))
-				elseif look.level then
-					bar(node, w - 240, 18, 160, 8, level / look.level, BLUE)
+				if row.kind == "character" then
+					self.previews:set(item, row.index, 6, 4, 76, 48, Theme.Raised)
 				else
-					label(node, `day {meta.daily.day} of 7`, 14, MUTED, w - 220, 0, 140, 43, "right")
+					self.previews:gun(item, "rifle", row.index, 6, 4, 76, 48, Theme.Raised)
 				end
+				bold(label(item, look.name, 16, TEXT, 96, 5, 245, 25))
+				label(item, if row.kind == "character" then "Outfit" else "Weapon skin", 13, MUTED, 96, 29, 232, 18)
+				local owned = self:skin_owned(row.kind, row.index)
+				label(item, if owned then "Unlocked" elseif look.streak then "7 daily rewards" else `Level {look.level}`,
+					15, if owned then GOOD else Theme.Gold, 385, 0, 239, 56, "right")
 			end
 		end
 	end
@@ -541,7 +442,7 @@ return function(Menu, kit)
 			local node = card(panel, 30, 100 + (i - 1) * 112, w - 60, 102, if entry.claimed then GOOD else nil, 0.25)
 			bold(label(node, quest.text, 22, WHITE, 20, 12, 460, 30))
 			bold(label(node, `+{quest.xp} XP   +{quest.skulls} skulls`, 15, ACCENT, w - 320, 14, 240, 24, "right"))
-			bar(node, 20, 56, w - 100, 14, if entry.claimed then 1 else entry.progress / quest.goal, if entry.claimed then GOOD else ACCENT)
+			bar(node, 20, 56, w - 100, 14, if entry.claimed then 1 else entry.progress / quest.goal, if entry.claimed then GOOD else Theme.Accent)
 			label(node, if entry.claimed then "✓ Done, reward received" else `{entry.progress} / {quest.goal}`, 14,
 				if entry.claimed then GOOD else MUTED, 20, 74, 320, 20)
 		end

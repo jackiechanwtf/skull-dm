@@ -19,7 +19,7 @@ Utility.ORDER = { "grapple", "flash", "stim" }
 Utility.LIST = {
 	grapple = { title = "Grappling Hook", tag = "HOOK", cooldown = 10.0, color = C(0.35, 0.85, 1.0),
 		about = "Shoot a hook and reel yourself in. You cannot shoot while you fly.",
-		how = "Aim at a wall or roof and press the key. Jump or the key again lets go, you keep the speed." },
+		how = "Select the hook, aim at a surface, then fire. Jump or press the gadget key to release." },
 	flash = { title = "Flashbang", tag = "FLASH", cooldown = 18.0, color = C(1.0, 0.93, 0.55),
 		about = "Blinds for up to 3 seconds anyone who looks at it, you too.",
 		how = "Throw it around a corner and push. Pops after a second. Turn away to save your eyes." },
@@ -134,6 +134,16 @@ function Utility.new(player)
 		hit_audio = Audio.player(player.land_audio.stream, -5, "Moves", 2),
 		stim_audio = Audio.player(Sounds.shield_up(), -9, "UI", 2),
 	}, Utility)
+end
+
+function Utility:targeting(): boolean
+	return self.state == "target"
+end
+
+function Utility:deselect()
+	if self:targeting() then
+		self.state, self.deny = "", 0
+	end
 end
 
 function Utility:holding(): boolean
@@ -255,7 +265,7 @@ end
 
 -- Руки заняты: на крюке, во время укола и под стимулятором стрелять нельзя
 function Utility:busy(): boolean
-	return self:holding() or self.inject ~= nil or self.boost > 0
+	return self:targeting() or self:holding() or self.inject ~= nil or self.boost > 0
 end
 
 -- Каким цветом сейчас тянется шлейф копий
@@ -331,14 +341,29 @@ function Utility:update(delta: number)
 	self.lower = math.clamp(self.lower + (if self:busy() then delta else -delta) * 9, 0, 1)
 	self.cooldown = max(self.cooldown - delta, 0)
 	self.deny = max(self.deny - delta, 0)
-	local down = Input.held("utility")
+	local down, fire = Input.held("utility"), Input.fire()
 	if down and not self.was then
 		if self:holding() then
 			self:release(false)
+		elseif self:targeting() then
+			self:deselect()
+		elseif Utility.equipped() == "grapple" and self.cooldown <= 0 then
+			local weapon = self.player.weapon
+			weapon:stop_actions()
+			weapon:stop_drink()
+			weapon.click_left = 0
+			self.state = "target"
 		else
 			self:use()
 		end
+	elseif self:targeting() then
+		if not Input.captured() or Utility.equipped() ~= "grapple" then
+			self:deselect()
+		elseif fire and not self.fireWas then
+			self:use()
+		end
 	end
+	self.fireWas = fire
 	self.was = down
 end
 

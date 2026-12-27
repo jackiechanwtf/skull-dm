@@ -1,4 +1,5 @@
 -- Гардероб и кейс: наборы, их части по слотам, скины оружия и лента открытия кейса
+local Theme = require(script.Parent.Theme)
 local Config = require(script.Parent.Config)
 local Input = require(script.Parent.Input)
 local Skins = require(script.Parent.Skins)
@@ -11,17 +12,16 @@ local V = Vector3.new
 local C = Color3.new
 local floor, ceil, min, max, sin = math.floor, math.ceil, math.min, math.max, math.sin
 
-local ACCENT = C(1.0, 0.74, 0.16)
-local TEXT = C(0.94, 0.95, 0.97)
-local MUTED = C(0.64, 0.68, 0.76)
-local PANEL = C(0.055, 0.065, 0.095)
-local INK = C(0.08, 0.07, 0.05)
+local ACCENT = Theme.Highlight
+local TEXT = Theme.Text
+local MUTED = Theme.Muted
+local PANEL = Theme.Panel
 local WHITE = C(1, 1, 1)
 local BLACK = C(0, 0, 0)
 local GOOD = C(0.5, 0.92, 0.55)
 local BAD = C(1.0, 0.45, 0.38)
 
-local TABS = { { "character", "SETS" }, { "outfit", "OUTFIT" }, { "weapon", "WEAPON" } }
+local TABS = { { "character", "Outfits" }, { "outfit", "Mix & match" }, { "weapon", "Weapons" } }
 -- куда смотрит камера, когда выбирают вещь в слоте: высота от центра тела и расстояние
 local SLOT_VIEWS = {
 	head = { 0.74, 1.9 }, face = { 0.7, 1.5 }, top = { 0.33, 2.5 }, back = { 0.35, 3.1 }, hands = { 0.22, 2.4 },
@@ -29,10 +29,10 @@ local SLOT_VIEWS = {
 }
 
 -- лента кейса: карточка, шаг, сколько карточек и на какой выпавшая
-local CARD_W, CARD_H, STEP = 112, 146, 118
+local CARD_W, CARD_H, STEP = 108, 146, 114
 local REEL_COUNT, REEL_WIN = 44, 38
 local REEL_W = 680
-local SPIN = 4.2
+local SPIN = 1.8
 local CASE_PANEL = 760 -- правый край окна кейса, персонаж стоит правее
 -- что стоит на ленте, пока кейс не открывали
 local SHOWCASE = { "Demon", "Ninja", "Yeti", "Skull King", "Dino", "Seraph" }
@@ -41,12 +41,8 @@ return function(Menu, kit)
 	local frame, corner, label, title, skull_icon, make = kit.frame, kit.corner, kit.label, kit.title, kit.skull_icon, kit.make
 
 	local function bold(node)
-		node.Font = Enum.Font.SourceSansBold
+		node.FontFace = Theme.Bold
 		return node
-	end
-
-	local function stroke(node, color: Color3, thickness: number?, transparency: number?)
-		make("UIStroke", node, { Color = color, Thickness = thickness or 2, Transparency = transparency or 0 })
 	end
 
 	-- что своё ----------------------------------------------------------
@@ -136,7 +132,7 @@ return function(Menu, kit)
 		if self.page == "cases" then
 			-- выпавший набор целиком, а пока не открывали, тот, на который нажали
 			local case = self.case
-			if case and case.state == "done" then
+			if case and case.state == "done" and case.index then
 				skin, wear = case.index, if case.effect then { effect = case.effect } else {}
 			elseif case and case.peek then
 				skin, wear = case.peek, {}
@@ -193,6 +189,8 @@ return function(Menu, kit)
 		if edge == CASE_PANEL then
 			distance *= math.max(1, 440 / math.max(1, self.w - edge))
 		end
+		local scale = self.pageScale or 1
+		free = self.w / 2 + (free - self.w / 2) * scale
 		local side = -(free - self.w / 2) * 2 * distance * math.tan(math.rad(20)) / self.h
 		local at = self.ctx.player.body.pos + V(side, height, 0)
 		local sway = V(sin(self.clock * 0.4) * 0.02, sin(self.clock * 0.27) * 0.012, 0)
@@ -243,20 +241,20 @@ return function(Menu, kit)
 		end, 22, "center", can)
 		local refused = self.denied == key and not can
 		bold(label(buy, if can then word elseif refused then "NOT ENOUGH SKULLS" else word, 18,
-			if can then INK elseif refused then BAD else MUTED, 60, 0, 220, 40, "center"))
-		bold(label(buy, tostring(price), 21, if can then INK else WHITE, 270, 0, 60, 40, "right"))
+			if can then WHITE elseif refused then BAD else MUTED, 60, 0, 220, 40, "center")).FontFace = Theme.Display
+		bold(label(buy, tostring(price), 21, WHITE, 270, 0, 60, 40, "right"))
 		skull_icon(buy, 348, 20, 0.8)
 	end
 
 	local function note_box(screen, y: number, text: string, color: Color3)
 		local box = frame(screen, 56, y, 434, 40, WHITE, 0.92)
-		corner(box, 4)
+		corner(box, 12)
 		bold(label(box, text, 17, color, 0, 0, 434, 40, "center"))
 	end
 
 	-- подложка под картинкой: цвет редкости, приглушённый, чтобы тёмные вещи читались
 	local function backdrop(rarity: string): Color3
-		return Cases.style(rarity).color:Lerp(C(0.34, 0.37, 0.45), 0.62)
+		return Cases.style(rarity).color:Lerp(Theme.Panel, 0.88)
 	end
 
 	local function set_rarity(kind: string, index: number): string
@@ -309,9 +307,9 @@ return function(Menu, kit)
 			return y
 		end
 		local style = Cases.style(Skins.set_rarity(index))
-		bold(label(screen, "Not sold in parts: win the whole set in a Skin Case", 14, style.color, 56, y, 434, 18))
+		bold(label(screen, "Available as a full outfit in Skin Cases", 14, style.color, 56, y, 434, 18))
 		y += 22
-		menu:button(screen, 56, y, 434, 40, `GET THE {string.upper(look.name)} SET FROM CASES`, function()
+		menu:button(screen, 56, y, 434, 40, `Preview {look.name} in cases`, function()
 			to_case(menu, index)
 		end, 18, "center", true)
 		return y
@@ -365,11 +363,11 @@ return function(Menu, kit)
 			local first, second = rank(a), rank(b)
 			return if first == second then a < b else first < second
 		end)
-		local picture = if character then 108 else 64
+		local picture = if character then 116 else 74
 		local row = picture + 48
 		local full = ceil(#list / 3) * row - 6
 		-- под списком: у оружия выбор ствола, потом описание и кнопки
-		local under = if character then 136 else 150
+		local under = if character then 140 else 154
 		local height = min(full, floor(menu.h) - 146 - under - 20)
 		local scroll = menu:card_list(screen, kind, 56, 146, 434, height, full)
 		for slot, i in order do
@@ -388,28 +386,26 @@ return function(Menu, kit)
 			local color = backdrop(rarity)
 			if character then
 				menu.previews:set(card, i, 4, 4, 132, picture, color)
-				local edge = frame(card, 4, picture + 2, 132, 3, style.color)
-				corner(edge, 1)
 			else
 				menu.previews:gun(card, weapon.item.kind, i, 4, 4, 132, picture, color)
 			end
-			local name = bold(label(card, look.name, 14, if selected then INK else WHITE, 8, picture + 6, 126, 18))
+			local name = bold(label(card, look.name, 14, WHITE, 8, picture + 6, 126, 18))
 			name.TextTruncate = Enum.TextTruncate.AtEnd
 			local line = picture + 25
 			if character and set_unusual(skins, i) then
-				bold(label(card, "UNUSUAL", 10, if selected then INK else Cases.style("unusual").color,
+				bold(label(card, "UNUSUAL", 10, if selected then WHITE else Cases.style("unusual").color,
 					78, line, 56, 14, "right"))
 			end
 			if owned then
 				bold(label(card, if not worn then "OWNED" elseif mixed then "BASE" else "ON", 11,
-					if selected then INK else GOOD, 8, line, 70, 14))
+					if selected then WHITE else GOOD, 8, line, 70, 14))
 			elseif look.level or look.streak then
 				bold(label(card, if look.level then `LVL {look.level}` else "7 DAYS", 11,
-					if selected then INK else style.color, 8, line, 70, 14))
+					if selected then WHITE else style.color, 8, line, 70, 14))
 			elseif character then
-				bold(label(card, `{style.title} CASE`, 11, if selected then INK else style.color, 8, line, 100, 14))
+				bold(label(card, `{style.title} CASE`, 11, if selected then WHITE else style.color, 8, line, 100, 14))
 			else
-				price_tag(card, 8, line - 2, Skins.price(kind, i), if selected then INK else WHITE, 13)
+				price_tag(card, 8, line - 2, Skins.price(kind, i), WHITE, 13)
 			end
 		end
 		local y = 146 + height + 8
@@ -424,7 +420,7 @@ return function(Menu, kit)
 			y += 36
 		end
 		local look = list[picked]
-		label(screen, look.about or look.name, 14, MUTED, 56, y, 434, 20)
+		label(screen, look.about or look.name, 14, MUTED, 56, y, 434, 20).TextTruncate = Enum.TextTruncate.AtEnd
 		y += 22
 		local key = Skins.key(kind, picked)
 		local price = Skins.price(kind, picked)
@@ -472,12 +468,12 @@ return function(Menu, kit)
 				menu:preview_skin()
 				menu:rebuild()
 			end, 14, "left", chosen)
-			bold(label(button, string.upper(entry.title), 13, if chosen then INK else WHITE, 8, 3, 80, 17))
+			bold(label(button, string.upper(entry.title), 13, WHITE, 8, 3, 80, 17))
 			local shown = Wardrobe.item(entry.id, worn[entry.id]).name
 			if entry.id == "head" and Skins.owns_unusual(skins, worn.head, worn.effect) then
 				shown = "UNUSUAL"
 			end
-			local name = label(button, shown, 9, if chosen then INK else MUTED, 8, 21, 80, 13)
+			local name = label(button, shown, 9, if chosen then WHITE else MUTED, 8, 21, 80, 13)
 			name.TextTruncate = Enum.TextTruncate.AtEnd
 		end
 		menu:button(screen, 56, 146 + row * 41, 92, 37, "RESET", function()
@@ -518,7 +514,7 @@ return function(Menu, kit)
 		local unusual_style = Cases.style("unusual")
 		local row_h, picture = 134, 86
 		local full = ceil(#order / 3) * row_h - 6
-		local height = min(full, floor(menu.h) - 146 - 136 - 20)
+		local height = min(full, floor(menu.h) - 146 - 144 - 20)
 		local scroll = menu:card_list(screen, slot, 154, 146, 336, height, full)
 		-- с каким эффектом показать шапку: выбранный, надетый или первый из своих
 		local function effect_of(hat: string): string
@@ -551,25 +547,23 @@ return function(Menu, kit)
 			else
 				menu.previews:item(card, slot, item.id, 4, 4, 100, picture, backdrop(rarity))
 			end
-			local edge = frame(card, 4, picture + 4, 100, 3, style.color)
-			corner(edge, 1)
-			local name = bold(label(card, item.name, 12, if selected then INK else WHITE, 6, picture + 10, 100, 17))
+			local name = bold(label(card, item.name, 12, WHITE, 6, picture + 10, 100, 17))
 			name.TextTruncate = Enum.TextTruncate.AtEnd
 			local set = Skins.source(slot, item.id)
 			local on = worn[slot] == item.id
 			if effects then
-				bold(label(card, `UNUSUAL x{#effects}`, 10, if selected then INK else unusual_style.color, 6, line, 76, 14))
+				bold(label(card, `UNUSUAL x{#effects}`, 10, if selected then WHITE else unusual_style.color, 6, line, 76, 14))
 				if on then
-					bold(label(card, "ON", 11, if selected then INK else GOOD, 82, line, 22, 14, "right"))
+					bold(label(card, "ON", 11, if selected then WHITE else GOOD, 82, line, 22, 14, "right"))
 				end
 			elseif on then
-				bold(label(card, "ON", 11, if selected then INK else GOOD, 6, line, 80, 14))
+				bold(label(card, "ON", 11, if selected then WHITE else GOOD, 6, line, 80, 14))
 			elseif menu:item_owned(slot, item.id) then
-				label(card, "OWNED", 11, if selected then INK else GOOD, 6, line, 80, 14)
+				label(card, "OWNED", 11, if selected then WHITE else GOOD, 6, line, 80, 14)
 			else
 				-- чужая часть: из какого она набора
 				local from = bold(label(card, `{string.upper(Skins.CHARACTERS[set].name)} SET`, 10,
-					if selected then INK else style.color, 6, line, 100, 14))
+					if selected then WHITE else style.color, 6, line, 100, 14))
 				from.TextTruncate = Enum.TextTruncate.AtEnd
 			end
 		end
@@ -592,7 +586,7 @@ return function(Menu, kit)
 			end
 		end
 
-		local y = 146 + max(height, 8 * 41) + 8
+		local y = 146 + max(height, (row + 1) * 41) + 6
 		if picked_effect then
 			bold(label(screen, `UNUSUAL  •  {unusual_name(picked, picked_effect)}`, 13, unusual_style.color, 56, y, 434, 20))
 			y += 22
@@ -627,14 +621,16 @@ return function(Menu, kit)
 	end
 
 	function Menu:build_shop(screen)
-		self:shade(screen, 620, true)
-		title(screen, "WARDROBE", 34, 56 + if Input.touch then 50 else 0, 40, 320, 46)
-		self:balance(screen, 392, 40, 200)
+		Theme.glass(frame(screen, 34, 24, 480, self.h - 34, PANEL, 0.16), 24)
+		title(screen, "Skin shop", 31, 56, 38, 214, 46)
+		local profile = self.ctx.online.profile
+		skull_icon(screen, 382, 62, 0.9)
+		bold(label(screen, if profile.loaded then tostring(profile.skulls) else "...", 18, Theme.Gold, 406, 42, 84, 40))
 		for i, entry in TABS do
 			self:button(screen, 56 + (i - 1) * 146, 100, 142, 38, entry[2], function()
 				self:set_closet(entry[1])
 				self:rebuild()
-			end, 18, "center", self.closet == entry[1])
+			end, 16, "center", self.closet == entry[1], if self.closet ~= entry[1] then "soft" else nil)
 		end
 		local y = (if self.closet == "outfit" then build_outfit else build_sets)(self, screen)
 		self:button(screen, 56, y, 434, 36, "BACK", function()
@@ -653,35 +649,54 @@ return function(Menu, kit)
 		menu.sounds[name]:play()
 	end
 
+	local function send_batch(menu, case)
+		menu.caseRequest = (menu.caseRequest or 0) + 1
+		case.request, case.wait = menu.caseRequest, 0
+		case.batch = min(case.amount - #case.results, Cases.BATCH)
+		menu.ctx.online:open_case(case.batch, case.request)
+	end
+
 	function Menu:open_case()
-		local profile = self.ctx.online.profile
-		local case = self.case
-		if not case or case.state == "waiting" or case.state == "spin" then
-			return
-		end
-		if not profile.loaded or profile.skulls < Cases.PRICE then
+		local profile, case = self.ctx.online.profile, self.case
+		if not case or case.state == "waiting" or case.state == "spin" then return end
+		local amount = case.amount or 1
+		if not profile.loaded or amount < 1 or profile.skulls < amount * Cases.PRICE then
 			self.sounds.deny:play()
 			case.refused = true
 			self:rebuild()
 			return
 		end
-		-- пока лента крутится, показываем то, что было до кейса, чтобы не выдать ответ
-		self.case = { state = "waiting", wait = 0, skulls = profile.skulls - Cases.PRICE,
-			before = table.clone(profile.skins), dry = profile.pity }
-		self.ctx.online:open_case()
+		local order = { state = "waiting", amount = amount, results = {}, refunds = 0,
+			skulls = profile.skulls - Cases.PRICE * amount, before = table.clone(profile.skins), dry = profile.pity }
+		self.case = order
+		send_batch(self, order)
 		self:preview_skin()
 		self:face_closet()
 		self:rebuild()
 	end
 
-	function Menu:case_result(ok: boolean, index: number, rarity: string, refund: number, effect: string?)
+	function Menu:case_result(ok, index, rarity, refund, effect, drops, request)
 		local case = self.case
-		if self.page ~= "cases" or not case or case.state ~= "waiting" then
+		if self.page ~= "cases" or not case or case.state ~= "waiting" or request ~= case.request or case.delay then return end
+		if not ok or not drops or #drops ~= case.batch then
+			case.state, case.error = "idle", "Opening stopped. Check your balance."
+			if #case.results > 0 then case.state = "done" end
+			self.sounds.deny:play()
+			self:rebuild()
 			return
 		end
-		if not ok then
-			self.case = { state = "idle", refused = true }
-			self.sounds.deny:play()
+		for _, drop in drops do
+			table.insert(case.results, drop)
+			case.refunds += drop.refund
+		end
+		if #case.results < case.amount then
+			case.delay = 1.1
+			self:rebuild()
+			return
+		end
+		if case.amount > 1 then
+			case.state, case.page = "done", 1
+			sound(self, "jackpot")
 			self:rebuild()
 			return
 		end
@@ -722,9 +737,18 @@ return function(Menu, kit)
 			return
 		end
 		if case.state == "waiting" then
+			if case.delay then
+				case.delay -= delta
+				if case.delay <= 0 then
+					case.delay = nil
+					send_batch(self, case)
+				end
+				return
+			end
 			case.wait += delta
-			if case.wait > 5 then
-				self.case = { state = "idle" }
+			if case.wait > 12 then
+				case.state = if #case.results > 0 then "done" else "idle"
+				case.error = "No response. Check your balance."
 				self:rebuild()
 			end
 		elseif case.state == "spin" then
@@ -760,18 +784,14 @@ return function(Menu, kit)
 		local purple = Cases.style("unusual").color
 		local card = frame(strip, (i - 1) * STEP, 7, CARD_W, CARD_H,
 			PANEL:Lerp(if drop.effect then purple else style.color, if drop.effect then 0.42 else 0.14))
-		corner(card, 6)
-		if drop.effect then
-			stroke(card, purple, 2)
-		end
+		corner(card, 12)
 		local window = frame(card, 4, 4, CARD_W - 8, 104, backdrop(drop.rarity))
-		corner(window, 4)
+		corner(window, 10)
 		local name = bold(label(card, look.name, 13, WHITE, 4, 110, CARD_W - 8, 17, "center"))
 		name.TextTruncate = Enum.TextTruncate.AtEnd
 		local fx = if drop.effect then Wardrobe.item("effect", drop.effect) else nil
 		bold(label(card, if fx then "UNUSUAL" else style.title, 10, if fx then purple else style.color,
 			4, 126, CARD_W - 8, 13, "center"))
-		frame(card, 0, CARD_H - 6, CARD_W, 6, style.color)
 		return window
 	end
 
@@ -788,32 +808,88 @@ return function(Menu, kit)
 		end
 	end
 
+	local function batch_results(menu, panel, case)
+		local list = case.results
+		local pages = ceil(#list / 10)
+		local page = case.page or 1
+		local total = #list
+		title(panel, `{total} opened`, 26, 22, 86, 260, 34)
+		label(panel, case.error or `+{case.refunds} skulls returned from duplicates`, 14, MUTED, 264, 88, 430, 28, "right")
+		for n = 1, 10 do
+			local i = (page - 1) * 10 + n
+			local drop = list[i]
+			if not drop then break end
+			local x, y = 20 + (n - 1) % 2 * 344, 131 + floor((n - 1) / 2) * 61
+			local node = menu:button(panel, x, y, 336, 55, "", function()
+				case.index, case.effect, case.chosen = drop.index, drop.effect, i
+				menu:preview_skin()
+				menu:rebuild()
+			end, 14, "left", case.chosen == i)
+			local look = Skins.CHARACTERS[drop.index]
+			menu.previews:set(node, drop.index, 6, 4, 48, 47, backdrop(drop.rarity))
+			bold(label(node, look.name, 16, WHITE, 64, 5, 194, 22))
+			local detail = if drop.effect then unusual_name(look.items.head, drop.effect) else Cases.style(drop.rarity).title
+			label(node, detail, 12, MUTED, 64, 27, 204, 20).TextTruncate = Enum.TextTruncate.AtEnd
+			label(node, if drop.refund > 0 then `+{drop.refund}` else "New", 13, ACCENT, 263, 8, 60, 35, "right")
+		end
+		if pages > 1 then
+			for i, step in { -1, 1 } do
+				menu:button(panel, if i == 1 then 20 else 160, 445, 44, 37, if i == 1 then "<" else ">", function()
+					case.page = (page - 1 + step) % pages + 1
+					menu:rebuild()
+				end, 18)
+			end
+			label(panel, `{page}/{pages}`, 13, MUTED, 64, 445, 96, 37, "center")
+		end
+		if case.index then
+			menu:button(panel, 322, 445, 378, 37, "Equip " .. Skins.CHARACTERS[case.index].name, function()
+				menu:wear_skin("character", case.index)
+				if case.effect then menu:wear_unusual(Skins.CHARACTERS[case.index].items.head, case.effect) end
+				menu:rebuild()
+			end, 16, "center", true)
+		else
+			label(panel, "Select a set to preview it", 14, MUTED, 286, 445, 410, 37, "right")
+		end
+		menu:button(panel, 20, 504, 472, 62, "Back to cases", function()
+			menu.case = { state = "idle" }
+			menu:preview_skin()
+			menu:rebuild()
+		end, 20, "center", true)
+		menu:button(panel, 504, 504, 196, 62, "Close", function() menu:close_page() end, 18)
+	end
+
 	function Menu:build_cases(screen)
 		local profile = self.ctx.online.profile
 		local case = self.case or { state = "idle" }
 		self.case = case
 		local busy = case.state == "waiting" or case.state == "spin"
-		self:shade(screen, 620)
-		local panel = frame(screen, 40, floor((self.h - 648) / 2) + 28, 720, 592, PANEL, 0.05)
+		local panel = frame(screen, 40, floor((self.h - 648) / 2) + 28, 720, 592, PANEL, 0.16)
 		panel.Active = true
-		corner(panel, 8)
+		Theme.glass(panel, 22)
 		local unusual = Cases.style("unusual")
-		stroke(panel, unusual.color, 2, 0.35)
 		local gap = if Input.touch then 24 else 0
-		title(panel, Cases.NAME, 34, 30 + gap, 8, 420, 46)
-		label(panel, "Every case holds a whole set. Set parts are never sold on their own", 13, MUTED, 30 + gap, 52, 460, 20)
+		title(panel, "Skin cases", 32, 30 + gap, 8, 420, 46)
+		label(panel, "One complete outfit per case", 14, MUTED, 30 + gap, 51, 310, 20)
 		-- банк
 		local bank = frame(panel, 510, 12, 190, 56, BLACK, 0.55)
-		corner(bank, 6)
+		corner(bank, 14)
 		skull_icon(bank, 34, 27, 1.5)
-		local shown = if busy then case.skulls else profile.skulls
+		local shown = if busy and case.amount == 1 then case.skulls else profile.skulls
 		bold(label(bank, tostring(shown), 26, WHITE, 66, 4, 116, 32))
 		label(bank, "skulls", 12, MUTED, 66, 34, 100, 16)
 
+		if case.state == "done" and #case.results > 1 then
+			batch_results(self, panel, case)
+			return
+		end
+		self:button(panel, 372, 18, 122, 40, if case.odds then "Hide odds" else "View odds", function()
+			case.odds = not case.odds
+			self:rebuild()
+		end, 15, "center", case.odds)
 		-- лента
 		local reel = frame(panel, 20, 80, REEL_W, CARD_H + 14, BLACK, 0.4)
 		reel.ClipsDescendants = true
-		corner(reel, 6)
+		corner(reel, 14)
 		local strip = reel
 		local drops = case.reel
 		if drops then
@@ -837,7 +913,8 @@ return function(Menu, kit)
 		end
 		if case.reel then
 			self:reel_pictures()
-			local marker = frame(reel, REEL_W / 2 - 2, 0, 4, CARD_H + 14, ACCENT)
+			local marker = frame(reel, REEL_W / 2 - 6, -6, 12, 12, Theme.Gold)
+			marker.Rotation = 45
 			marker.ZIndex = 4
 		else
 			for i, drop in drops do
@@ -848,13 +925,12 @@ return function(Menu, kit)
 		-- что выпало
 		local y = 248
 		local result = frame(panel, 20, y, REEL_W, 72, BLACK, 0.55)
-		corner(result, 6)
+		corner(result, 14)
 		if case.state == "done" then
 			local index = case.index
 			local look = Skins.CHARACTERS[index]
 			local style = Cases.style(case.rarity)
 			local duplicate = case.before[Skins.key("character", index)] == true
-			stroke(result, if case.effect then unusual.color else style.color, 2)
 			self.previews:set(result, index, 6, 4, 56, 64, backdrop(case.rarity))
 			local left = 72
 			local hat = look.items.head
@@ -886,10 +962,10 @@ return function(Menu, kit)
 				end
 			end, 20, "center", not on)
 		else
-			local text = if busy then "Opening..." elseif case.refused then `Not enough skulls: the case costs {Cases.PRICE}`
+			local text = if case.error then case.error elseif busy then (if case.amount > 1 then `Opening   {#case.results} / {case.amount}` else "Opening…") elseif case.refused then `You need {(case.amount or 1) * Cases.PRICE} skulls to open this selection`
 				elseif case.peek then `{Skins.CHARACTERS[case.peek].name}: {Skins.CHARACTERS[case.peek].about}`
 				else "Tap a set below to see it on you"
-			bold(label(result, text, 19, if case.refused then BAD elseif busy then ACCENT else TEXT, 0, 0, REEL_W, 72, "center"))
+			bold(label(result, text, 18, if case.refused then BAD elseif busy then ACCENT else TEXT, 16, 0, REEL_W - 32, 72, "center")).TextWrapped = true
 		end
 
 		-- что внутри: все наборы кейса, их шансы и что уже есть
@@ -914,41 +990,46 @@ return function(Menu, kit)
 				if busy then
 					return
 				end
-				self.case = { state = "idle", peek = i }
+				self.case = { state = "idle", peek = i, amount = case.amount, odds = case.odds }
 				self:preview_skin()
 				self:rebuild()
 			end, 14, "left", chosen)
-			local name = bold(label(tile, Skins.CHARACTERS[i].name, 12, if chosen then INK else WHITE, 3, 4, 86, 17, "center"))
+			local name = bold(label(tile, Skins.CHARACTERS[i].name, 12, WHITE, 3, 4, 86, 17, "center"))
 			name.TextTruncate = Enum.TextTruncate.AtEnd
-			bold(label(tile, if mine then "OWNED" else string.format("%.0f%%", entry.chance), 11,
-				if chosen then INK elseif mine then GOOD else MUTED, 3, 23, 86, 14, "center"))
-			local edge = frame(tile, 4, 39, 84, 3, entry.odds.color)
-			corner(edge, 1)
+			bold(label(tile, if case.odds then string.format("%.2f%%", entry.chance) elseif mine then "Owned" else entry.odds.title, 11,
+				if chosen then WHITE elseif mine then GOOD else MUTED, 3, 23, 86, 14, "center"))
+			corner(frame(tile, 7, 29, 5, 5, entry.odds.color), 3)
 		end
-		bold(label(panel, `YOU HAVE {have} / {#inside} SETS`, 14, ACCENT, 24, y, 260, 20))
-		for i, entry in Cases.ODDS do
-			bold(label(panel, `{entry.title} {entry.chance}%`, 13, entry.color, 320 + (i - 1) * 126, y, 122, 20,
-				if i == #Cases.ODDS then "right" else "left"))
+		bold(label(panel, `Collection    {have} / {#inside}`, 14, ACCENT, 24, y, 238, 20))
+		if case.odds then
+			for i, entry in Cases.ODDS do
+				label(panel, `{entry.title} {entry.chance}%`, 13, TEXT, 278 + (i - 1) * 140, y, 140, 20)
+			end
+			local left = max(Cases.PITY - (if busy then case.dry else profile.pity), 1)
+			label(panel, `Unusual hat  {Cases.UNUSUAL}%    ·    Guaranteed within {left}    ·    Duplicate refunds  {Cases.REFUND.set} set / {Cases.REFUND.unusual} hat`,
+				13, MUTED, 24, 460, 668, 36)
+		else
+			local available = max(0, floor(profile.skulls / Cases.PRICE))
+			local amount = case.amount or 1
+			label(panel, "Quantity", 15, TEXT, 26, 461, 104, 36)
+			for i, n in { 1, 2, 5, 10, available } do
+				local enabled = not busy and n > 0 and n <= available
+				local _, words = self:button(panel, 128 + (i - 1) * 96, 461, if i == 5 then 188 else 88, 36,
+					if i == 5 then `Max  ({available})` else tostring(n), function()
+						if not enabled then return end
+						case.amount, case.refused, case.error = n, false, nil
+						self:rebuild()
+					end, 15, "center", amount == n and (if i == 5 then n > 10 or not table.find({1, 2, 5, 10}, n) else true))
+				if not enabled then words.TextTransparency = 0.58 end
+			end
 		end
-
-		y = 456
-		bold(label(panel, `{Cases.UNUSUAL}% UNUSUAL: the set's hat also comes with a random effect`, 14, unusual.color, 24, y, 680, 20))
-		local dry = if busy then case.dry else profile.pity
-		local left = max(Cases.PITY - dry, 1)
-		local promise = if left == 1 then "Next case is UNUSUAL for sure" else `Unusual for sure within {left} cases`
-		label(panel, `{promise}   •   Your unusual hats: {#Skins.unusuals(owned)}   •   Duplicate set: +{Cases.REFUND.set} skulls`,
-			12, MUTED, 24, y + 22, 680, 18)
-
-		local open = self:button(panel, 20, 508, 470, 64, "", function()
+		local amount = case.amount or 1
+		local price = Cases.PRICE * amount
+		self:button(panel, 20, 512, 470, 58, if busy then "Opening…" else `Open {amount}   ·   {price} skulls`, function()
 			self:open_case()
-		end, 24, "center", not busy)
-		local ink = if busy then MUTED else INK
-		bold(label(open, if busy then "OPENING..." elseif case.state == "done" then "OPEN AGAIN" else "OPEN CASE", 27, ink, 40, 0, 260, 64,
-			"center"))
-		bold(label(open, tostring(Cases.PRICE), 27, ink, 290, 0, 70, 64, "right"))
-		skull_icon(open, 384, 32, 1.05)
-		self:button(panel, 500, 508, 200, 64, "BACK", function()
+		end, 21, "center", not busy and price <= profile.skulls)
+		self:button(panel, 500, 512, 200, 58, if busy and amount > 1 then "Stop after batch" else "Back", function()
 			self:close_page()
-		end, 22)
+		end, 16)
 	end
 end

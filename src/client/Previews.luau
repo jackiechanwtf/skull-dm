@@ -6,6 +6,7 @@ local Stickman = require(script.Parent.Stickman)
 local Wardrobe = require(script.Parent.Wardrobe)
 local Skins = require(script.Parent.Skins)
 local Armory = require(script.Parent.Armory)
+local Guns = require(script.Parent.Guns)
 
 local V = Vector3.new
 local C = Color3.new
@@ -169,6 +170,64 @@ end
 
 local Previews = {}
 Previews.__index = Previews
+
+-- Вид сбоку для меню и боевого интерфейса. У крюка и гранаты нет модели в оружейной.
+local function gadget(kind: string)
+	local root = Node.new()
+	local steel, dark = C(0.82, 0.88, 0.95), C(0.22, 0.27, 0.36)
+	if kind == "potion" then
+		Guns.potion(root, Stickman.SKIN)
+	elseif kind == "stim" then
+		Guns.syringe(root).node.visible = true
+		root.cf = CFrame.Angles(0, 0, rad(18))
+	elseif kind == "flash" then
+		local gold = C(1, 0.79, 0.26)
+		Node.box(root, V(0.13, 0.22, 0.13), Vector3.zero, dark)
+		for _, y in { -0.085, 0.085 } do
+			Node.box(root, V(0.14, 0.025, 0.14), V(0, y, 0), gold)
+		end
+		for i = -1, 1 do
+			Node.box(root, V(0.018, 0.09, 0.14), V(i * 0.043, 0, 0), steel)
+		end
+		Node.box(root, V(0.08, 0.045, 0.08), V(0, 0.13, 0), steel)
+		Node.box(root, V(0.15, 0.023, 0.055), V(-0.027, 0.16, 0), steel)
+		Node.box(root, V(0.02, 0.17, 0.05), V(-0.098, 0.08, 0), steel)
+		root.cf = CFrame.Angles(0, rad(20), rad(-22))
+	else
+		local cyan = C(0.25, 0.86, 1)
+		Node.box(root, V(0.36, 0.038, 0.04), Vector3.zero, steel)
+		Node.box(root, V(0.13, 0.085, 0.08), V(-0.1, 0, 0), dark)
+		for _, sign in { -1, 1 } do
+			Node.box(root, V(0.024, 0.09, 0.09), V(-0.1 + sign * 0.038, 0, 0), cyan)
+			local claw = Node.box(root, V(0.19, 0.035, 0.05), V(0.115, sign * 0.06, 0), steel)
+			claw.cf *= CFrame.Angles(0, 0, rad(-42 * sign))
+			local tip = Node.box(root, V(0.09, 0.032, 0.05), V(0.01, sign * 0.102, 0), cyan)
+			tip.cf *= CFrame.Angles(0, 0, rad(30 * sign))
+		end
+	end
+	return root
+end
+
+function Previews.icon(kind: string, mods, aspect: number, silhouette: boolean?)
+	local gun = kind ~= "grapple" and kind ~= "flash" and kind ~= "stim" and kind ~= "potion"
+	local root = if gun then Armory.model(kind, mods or {}, if silhouette then 1 else nil) else gadget(kind)
+	local list = collect(root, function(node) return node.role ~= "hand", true end)
+	local white = C(1, 1, 1)
+	for _, part in list do
+		if silhouette then
+			part.color, part.alpha, part.material = white, 0, Enum.Material.SmoothPlastic
+		elseif gun then
+			-- Тёмные детали должны читаться и на маленькой плитке.
+			part.color = part.color:Lerp(C(0.85, 0.9, 1), 0.26)
+		end
+	end
+	local view = viewport(list, aspect, { if gun then -90 else 0, if silhouette then 0 else 0.055 })
+	view.BackgroundTransparency = 1
+	view.Ambient = if silhouette then white else C(0.8, 0.82, 0.88)
+	view.LightColor = if silhouette then C(0, 0, 0) else white
+	view.LightDirection = V(1, -1.2, -0.4)
+	return view
+end
 
 function Previews.new()
 	return setmetatable({ pool = {}, used = {} }, Previews)

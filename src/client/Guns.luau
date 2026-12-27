@@ -84,6 +84,28 @@ end
 
 local box = Node.box
 
+-- Коробка затвора с фасками и углублённым окном. Симметричные элементы
+-- проходят сквозь корпус одной деталью и видны с обеих сторон.
+local graphite, satin = C(0.065, 0.075, 0.095), C(0.39, 0.43, 0.48)
+local function receiver(node, width, height, length, y, z, finish)
+	box(node, V(width, height, length), V(0, y, z), finish)
+	for _, s in { -1, 1 } do
+		local bevel = box(node, V(width * 0.28, height * 0.31, length * 0.94),
+			V(s * width * 0.4, y + height * 0.38, z), finish)
+		bevel.cf *= Mathx.rotZ(s * 0.6)
+	end
+	box(node, V(width + 0.005, height * 0.29, length * 0.44), V(0, y, z - length * 0.08), graphite, "trim")
+	box(node, V(width + 0.008, height * 0.16, length * 0.29), V(0, y, z - length * 0.125), satin, "trim")
+	box(node, V(width + 0.016, height * 0.2, 0.016), V(0, y, z + length * 0.08), graphite, "mod")
+end
+
+local function vents(node, width, y, z, step, height, count)
+	for i = 0, count - 1 do
+		local slot = box(node, V(width, height, step * 0.48), V(0, y, z + step * i), graphite, "trim")
+		slot.cf *= Mathx.rotX(-0.38)
+	end
+end
+
 -- Кисти: цельный блок без пальцев, но посаженный так, что обхватывает то, за что держится
 --   "trigger", "grip"  на рукояти (w её полуширина, d где её перёд)
 --   "under"            снизу под цевьём (w полуширина цевья, d на сколько выше кисти его низ)
@@ -387,12 +409,13 @@ end
 function Guns.rifle(parent, skin: Color3)
 	local node = Node.new(parent)
 	local dark = C(0.12, 0.12, 0.14)
-	box(node, V(0.11, 0.15, 0.55), Vector3.zero, dark)
+	receiver(node, 0.11, 0.15, 0.55, 0, 0, C(0.21, 0.24, 0.28))
 	local barrel = box(node, V(0.05, 0.05, 0.35), V(0, 0.03, -0.45), dark)
 	local rifle_stock = box(node, V(0.08, 0.12, 0.22), V(0, -0.03, 0.36), dark, "wood")
-	box(node, V(0.114, 0.022, 0.34), V(0, 0.03, -0.04), dark, "accent")
+	local cheek_rest = box(node, V(0.091, 0.07, 0.165), V(0, 0.025, 0.375), C(0.25, 0.27, 0.31), "wood")
+	local recoil_pad = box(node, V(0.092, 0.145, 0.034), V(0, -0.028, 0.474), graphite, "trim")
 	-- цевьё с прорезями, планка сверху, мушка и целик
-	box(node, V(0.082, 0.086, 0.19), V(0, 0.02, -0.37), dark, "wood")
+	box(node, V(0.082, 0.086, 0.19), V(0, 0.02, -0.37), C(0.28, 0.3, 0.32), "wood")
 	for i = 0, 2 do
 		box(node, V(0.086, 0.016, 0.03), V(0, 0.02, -0.31 - i * 0.055), dark)
 	end
@@ -419,7 +442,7 @@ function Guns.rifle(parent, skin: Color3)
 		right_hand = right,
 		mag_pos = Guns.MAG_POS, handle_pos = Guns.HANDLE_POS, left_rest = Guns.LEFT_HAND, muzzle = Guns.MUZZLE,
 		right_rest = Guns.RIGHT_HAND, port = V(0.07, 0.05, 0.02),
-		mag_size_block = V(0.07, 0.24, 0.11), stock = { rifle_stock }, barrel = barrel, nose = nose,
+		mag_size_block = V(0.07, 0.24, 0.11), stock = { rifle_stock, cheek_rest, recoil_pad }, barrel = barrel, nose = nose,
 	}
 end
 
@@ -428,8 +451,8 @@ function Guns.shotgun(parent, skin: Color3)
 	local steel = C(0.16, 0.16, 0.18)
 	local wood = C(0.45, 0.24, 0.1)
 	local gold = C(0.95, 0.68, 0.15)
-	box(node, V(0.115, 0.14, 0.3), Vector3.zero, steel)
-	box(node, V(0.12, 0.045, 0.22), V(0, 0.01, 0), gold, "accent")
+	receiver(node, 0.115, 0.14, 0.3, 0, 0, C(0.29, 0.28, 0.27))
+	box(node, V(0.12, 0.012, 0.22), V(0, -0.043, 0), gold, "accent")
 	local barrel = box(node, V(0.07, 0.07, 0.6), V(0, 0.04, -0.44), steel)
 	box(node, V(0.05, 0.05, 0.48), V(0, -0.035, -0.38), steel)
 	local nose = {
@@ -479,7 +502,8 @@ function Guns.smg(parent, skin: Color3)
 	local node = Node.new(parent)
 	local dark = C(0.1, 0.11, 0.12)
 	local green = C(0.25, 0.75, 0.35)
-	box(node, V(0.092, 0.12, 0.32), V(0, 0.0, 0.01), dark)
+	receiver(node, 0.092, 0.12, 0.32, 0, 0.01, C(0.17, 0.23, 0.25))
+	vents(node, 0.079, 0.005, -0.256, 0.033, 0.042, 3)
 	box(node, V(0.07, 0.05, 0.3), V(0, 0.075, -0.01), dark)
 	box(node, V(0.075, 0.085, 0.14), V(0, -0.005, -0.22), dark, "wood")
 	local barrel = box(node, V(0.034, 0.034, 0.11), V(0, 0.02, -0.34), dark)
@@ -519,6 +543,7 @@ function Guns.revolver(parent, skin: Color3)
 
 	-- ствол: скошенные щёки дают тот самый треугольный профиль
 	box(node, V(0.076, 0.052, 0.21), V(0, 0.051, -0.165), silver)
+	vents(node, 0.081, 0.052, -0.238, 0.028, 0.031, 3)
 	for _, x in { -1, 1 } do
 		local cheek = box(node, V(0.03, 0.034, 0.21), V(0.022 * x, 0.085, -0.165), light)
 		cheek.cf = cheek.cf * Mathx.rotZ(0.62 * x)
@@ -591,7 +616,8 @@ function Guns.lmg(parent, skin: Color3)
 	local dark = C(0.13, 0.14, 0.12)
 	local olive = C(0.33, 0.37, 0.2)
 	local brass = C(0.83, 0.64, 0.24)
-	box(node, V(0.13, 0.14, 0.46), V(0, -0.015, 0.02), olive)
+	receiver(node, 0.13, 0.14, 0.46, -0.015, 0.02, olive)
+	vents(node, 0.077, 0.024, -0.54, 0.055, 0.039, 5)
 	box(node, V(0.072, 0.072, 0.45), V(0, 0.02, -0.43), dark)
 	local barrel = box(node, V(0.042, 0.042, 0.2), V(0, 0.02, -0.73), dark)
 	local nose = { box(node, V(0.085, 0.085, 0.07), V(0, 0.02, -0.83), dark, "accent") }
@@ -630,6 +656,8 @@ function Guns.sniper(parent, skin: Color3)
 	box(node, V(0.074, 0.092, 0.26), V(0, -0.008, 0.04), dark_wood, "wood")
 	box(node, V(0.066, 0.07, 0.52), V(0, -0.012, -0.34), wood, "wood")
 	box(node, V(0.05, 0.028, 0.4), V(0, 0.034, -0.34), dark_wood, "wood")
+	box(node, V(0.075, 0.033, 0.23), V(0, -0.037, -0.246), dark_wood, "wood")
+	vents(node, 0.071, 0.002, -0.345, 0.047, 0.025, 4)
 	box(node, V(0.03, 0.03, 0.56), V(0, 0.038, -0.82), metal)
 	box(node, V(0.076, 0.09, 0.028), V(0, 0.0, -0.44), metal, "accent")
 	box(node, V(0.074, 0.084, 0.022), V(0, -0.004, -0.59), metal, "accent")
@@ -956,6 +984,6 @@ function Guns.potion(parent, skin: Color3)
 	}
 end
 
-require(script.Parent.Arms)(Guns, { ANCHORS = ANCHORS, FLOURISH = FLOURISH })
+require(script.Parent.Arms)(Guns, { ANCHORS = ANCHORS, FLOURISH = FLOURISH, receiver = receiver, vents = vents })
 
 return Guns
