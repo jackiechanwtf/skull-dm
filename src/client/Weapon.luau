@@ -557,6 +557,7 @@ end
 
 -- Достать оружие из ячейки. Обрывает перезарядку и передёргивание
 function Weapon:equip(index: number)
+	if self.slots[index] then self.player.utility:deselect() end
 	if not self.slots[index] or (index == self.slot and self.item == self.slots[index]) then
 		return
 	end

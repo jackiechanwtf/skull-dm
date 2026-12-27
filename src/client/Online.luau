@@ -122,14 +122,13 @@ function Online:look()
 	event:FireServer("look", Config.values.skin, Config.values.gun_skin, Skins.wear())
 end
 
-function Online:open_case()
-	event:FireServer("open_case")
+function Online:open_case(amount: number, request: number)
+	event:FireServer("open_case", amount, request)
 end
 
--- ok = false: черепов не хватило
-function Online:on_case_result(ok: boolean, index: number, rarity: string, refund: number, effect: string?)
+function Online:on_case_result(ok, index, rarity, refund, effect, drops, request)
 	if self.menu then
-		self.menu:case_result(ok, index, rarity, refund, effect)
+		self.menu:case_result(ok, index, rarity, refund, effect, drops, request)
 	end
 end
 
@@ -305,6 +304,9 @@ function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, 
 	table.clear(profile.mods_owned)
 	for _, key in mods_owned or {} do
 		profile.mods_owned[key] = true
+	end
+	if profile.loaded and loaded and self.deployed and skulls > profile.skulls then
+		self.ctx.hud:credit(skulls - profile.skulls)
 	end
 	profile.skulls, profile.loadout, profile.persistent, profile.loaded = skulls, loadout, persistent, loaded
 	table.clear(profile.owned)
@@ -482,6 +484,8 @@ function Online:on_finale(id: number, name: string, skin: number, wear)
 end
 
 function Online:on_new_match()
+	self.ctx.hud.goalUntil = nil
+	if self.deployed and not self.waiting then self.ctx.hud:start_round() end
 	if self.ctx.finale then
 		self.ctx.finale:stop()
 	end

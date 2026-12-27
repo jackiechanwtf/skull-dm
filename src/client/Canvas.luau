@@ -2,7 +2,7 @@
 local Canvas = {}
 Canvas.__index = Canvas
 
-local FONT = Enum.Font.SourceSansSemibold
+local Theme = require(script.Parent.Theme)
 
 -- размер интерфейса: меню и всё, что поверх игры (прицел не трогаем, его настраивают сами)
 Canvas.UI = 0.86
@@ -59,7 +59,7 @@ function Canvas:take(kind: string)
 		if kind == "text" then
 			object = Instance.new("TextLabel")
 			object.BackgroundTransparency = 1
-			object.Font = FONT
+			object.FontFace = Theme.Bold
 			local stroke = Instance.new("UIStroke")
 			stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
 			stroke.Color = Color3.new(0, 0, 0)
@@ -73,6 +73,20 @@ function Canvas:take(kind: string)
 				local corner = Instance.new("UICorner")
 				corner.CornerRadius = UDim.new(1, 0)
 				corner.Parent = object
+			elseif kind == "tile" or kind == "feed" or kind == "ammo" then
+				local corner = Instance.new("UICorner")
+				corner.CornerRadius = UDim.new(0, if kind == "feed" then 11 else 15)
+				corner.Parent = object
+				if kind ~= "tile" then
+					local gradient = Instance.new("UIGradient")
+					gradient.Rotation = if kind == "feed" then 0 else -90
+					gradient.Transparency = NumberSequence.new({
+						NumberSequenceKeypoint.new(0, 0),
+						NumberSequenceKeypoint.new(0.72, 0.12),
+						NumberSequenceKeypoint.new(1, if kind == "feed" then 0.72 else 0.5),
+					})
+					gradient.Parent = object
+				end
 			elseif kind == "fade" then
 				local gradient = Instance.new("UIGradient")
 				gradient.Transparency = NumberSequence.new(0, 1)
@@ -106,6 +120,22 @@ function Canvas:rect(x: number, y: number, w: number, h: number, color: Color3, 
 	set(item, "BackgroundColor3", color)
 	set(item, "BackgroundTransparency", 1 - (alpha or 1))
 	return item
+end
+
+-- Контур лежит на плитке нужного слота и не меняет ни её размер, ни хитбокс.
+function Canvas:slot(x, y, size, selected, color)
+	local tile = self:rect(x, y, size, size, Theme.Navy, 0.65, "gearTile")
+	if not tile.edge then
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 15)
+		corner.Parent = tile.object
+		local edge = Instance.new("UIStroke")
+		edge.Thickness = 2
+		edge.Parent = tile.object
+		tile.edge = { object = edge, cache = {} }
+	end
+	set(tile.edge, "Enabled", selected)
+	if selected then set(tile.edge, "Color", color or Theme.Text) end
 end
 
 function Canvas:frame(x: number, y: number, w: number, h: number, color: Color3, alpha: number?, width: number)
@@ -149,7 +179,7 @@ function Canvas:arc(x: number, y: number, r: number, from: number, to: number, s
 end
 
 -- y это базовая линия строки, как в Godot
-function Canvas:text(x: number, y: number, text: string, size: number, color: Color3, alpha: number?, align: string?, width: number?, outline: number?)
+function Canvas:text(x: number, y: number, text: string, size: number, color: Color3, alpha: number?, align: string?, width: number?, outline: number?, face: Font?, truncate: boolean?)
 	local item = self:take("text")
 	local box = width or 600
 	local side = Enum.TextXAlignment.Left
@@ -166,10 +196,12 @@ function Canvas:text(x: number, y: number, text: string, size: number, color: Co
 	set(item, "Position", UDim2.fromOffset(x, y - size * 1.02))
 	set(item, "Size", UDim2.fromOffset(box, size * 1.36))
 	set(item, "Text", text)
-	set(item, "TextSize", size * 1.2)
+	set(item, "FontFace", face or Theme.Bold)
+	set(item, "TextSize", size)
 	set(item, "TextColor3", color)
 	set(item, "TextTransparency", 1 - (alpha or 1))
 	set(item, "TextXAlignment", side)
+	set(item, "TextTruncate", if truncate then Enum.TextTruncate.AtEnd else Enum.TextTruncate.None)
 	set(item.stroke, "Thickness", (outline or 0) * 0.35 * self.k)
 	set(item.stroke, "Transparency", 1 - (alpha or 1) * 0.75)
 	set(item.stroke, "Enabled", (outline or 0) > 0)

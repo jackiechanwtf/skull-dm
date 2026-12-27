@@ -26,6 +26,7 @@ local WHITE = C(0.88, 0.9, 0.94)
 
 return function(Guns, kit)
 	local ANCHORS, FLOURISH = kit.ANCHORS, kit.FLOURISH
+	local receiver, vents = kit.receiver, kit.vents
 
 	local function group(parent, at: Vector3)
 		local node = Node.new(parent)
@@ -78,13 +79,15 @@ return function(Guns, kit)
 
 	function Guns.ak(parent, skin: Color3)
 		local node = Node.new(parent)
-		box(node, V(0.09, 0.11, 0.42), V(0, 0, 0.02), DARK)
+		receiver(node, 0.09, 0.11, 0.42, 0, 0.02, DARK)
+		vents(node, 0.088, 0.005, -0.35, 0.045, 0.035, 3)
 		box(node, V(0.078, 0.03, 0.3), V(0, 0.068, 0.07), STEEL)
 		local barrel = box(node, V(0.034, 0.034, 0.4), V(0, 0.02, -0.52), DARK)
 		box(node, V(0.03, 0.03, 0.24), V(0, 0.062, -0.32), STEEL)
 		box(node, V(0.084, 0.072, 0.2), V(0, -0.004, -0.3), WOOD, "wood")
 		box(node, V(0.062, 0.036, 0.17), V(0, 0.06, -0.3), WOOD, "wood")
-		box(node, V(0.088, 0.016, 0.03), V(0, 0.026, -0.3), BLACK)
+		box(node, V(0.068, 0.018, 0.18), V(0, 0.036, -0.29), DARK, "trim")
+		box(node, V(0.052, 0.034, 0.076), V(0, 0.067, -0.14), STEEL)
 		local nose = {
 			box(node, V(0.012, 0.072, 0.016), V(0, 0.072, -0.7), DARK),
 			box(node, V(0.046, 0.046, 0.04), V(0, 0.022, -0.7), DARK, "accent"),
@@ -108,7 +111,7 @@ return function(Guns, kit)
 	function Guns.burst(parent, skin: Color3)
 		local node = Node.new(parent)
 		local body = C(0.16, 0.18, 0.2)
-		box(node, V(0.085, 0.11, 0.36), V(0, 0, 0.03), body)
+		receiver(node, 0.085, 0.11, 0.36, 0, 0.03, body)
 		-- ручка для переноски с целиком
 		box(node, V(0.03, 0.022, 0.22), V(0, 0.128, 0.02), body)
 		for _, z in { -0.075, 0.115 } do
@@ -139,7 +142,8 @@ return function(Guns, kit)
 
 	function Guns.vector(parent, skin: Color3)
 		local node = Node.new(parent)
-		box(node, V(0.078, 0.07, 0.46), V(0, 0.045, -0.07), DARK)
+		receiver(node, 0.078, 0.07, 0.46, 0.045, -0.07, STEEL)
+		vents(node, 0.087, -0.055, -0.163, 0.026, 0.04, 3)
 		box(node, V(0.045, 0.012, 0.44), V(0, 0.086, -0.07), BLACK)
 		-- скошенный низ: узнаваемый силуэт
 		turn(box(node, V(0.082, 0.14, 0.13), V(0, -0.045, -0.15), DARK, "mod"), rotX(-0.5))
@@ -198,6 +202,11 @@ return function(Guns, kit)
 		end
 		box(gun, V(0.014, 0.012, 0.064), V(0, -0.036, -0.032), DARK)
 		box(gun, V(0.01, 0.026, 0.01), V(0, -0.022, -0.02), GOLD, "accent")
+		if uzi then
+			vents(gun, 0.069, 0.045, -0.1, 0.022, 0.029, 4)
+		else
+			vents(slide, 0.063, 0.003, 0.051, 0.017, 0.034, 4)
+		end
 		local hand = Guns.hand(gun, V(0, -0.062, 0.042), skin, "trigger", 0.023, -0.042)
 		return gun, slide, mag, hand
 	end
@@ -233,7 +242,10 @@ return function(Guns, kit)
 	function Guns.doublebarrel(parent, skin: Color3)
 		local node = Node.new(parent)
 		box(node, V(0.1, 0.1, 0.15), V(0, 0.006, 0.035), SILVER)
-		box(node, V(0.104, 0.028, 0.1), V(0, 0.0, 0.035), GOLD, "accent")
+		box(node, V(0.104, 0.056, 0.105), V(0, 0.0, 0.035), DARK, "trim")
+		for _, z in { 0.012, 0.058 } do
+			turn(box(node, V(0.109, 0.029, 0.029), V(0, 0, z), BRASS, "accent"), rotX(0.785))
+		end
 		-- стволы с цевьём переламываются вокруг оси под коробкой
 		local barrels = group(node, V(0, -0.035, -0.035))
 		for _, x in { -0.025, 0.025 } do
@@ -267,7 +279,7 @@ return function(Guns, kit)
 	function Guns.autoshotgun(parent, skin: Color3)
 		local node = Node.new(parent)
 		local body = C(0.14, 0.14, 0.15)
-		box(node, V(0.108, 0.135, 0.42), V(0, 0.008, 0.02), body)
+		receiver(node, 0.108, 0.135, 0.42, 0.008, 0.02, STEEL)
 		box(node, V(0.03, 0.022, 0.3), V(0, 0.132, -0.02), body)
 		for _, z in { -0.14, 0.1 } do
 			box(node, V(0.026, 0.05, 0.03), V(0, 0.1, z), body)
@@ -299,7 +311,8 @@ return function(Guns, kit)
 	function Guns.minigun(parent, skin: Color3)
 		local node = Node.new(parent)
 		box(node, V(0.15, 0.15, 0.24), V(0, 0, 0.04), STEEL)
-		box(node, V(0.162, 0.05, 0.2), V(0, 0, 0.04), RED, "accent")
+		box(node, V(0.162, 0.091, 0.2), V(0, 0, 0.04), RED, "accent")
+		vents(node, 0.166, 0, -0.025, 0.035, 0.065, 5)
 		box(node, V(0.12, 0.12, 0.06), V(0, 0, 0.19), DARK)
 		box(node, V(0.11, 0.11, 0.05), V(0, 0, -0.1), DARK, "mod")
 		-- блок стволов крутится целиком
@@ -359,6 +372,8 @@ return function(Guns, kit)
 		local node = Node.new(parent)
 		box(node, V(0.085, 0.085, 0.7), V(0, 0, 0.0), OLIVE)
 		box(node, V(0.102, 0.102, 0.22), V(0, 0, 0.02), WOOD, "wood")
+		turn(box(node, V(0.087, 0.087, 0.18), V(0, 0, 0.02), WOOD, "wood"), rotZ(0.785))
+		turn(box(node, V(0.074, 0.074, 0.24), V(0, 0, -0.216), OLIVE), rotZ(0.785))
 		for _, z in { -0.075, 0.115 } do
 			box(node, V(0.108, 0.108, 0.02), V(0, 0, z), DARK, "accent")
 		end
@@ -394,6 +409,8 @@ return function(Guns, kit)
 		local node = Node.new(parent)
 		local body = C(0.17, 0.19, 0.17)
 		box(node, V(0.092, 0.092, 0.24), V(0, 0.02, -0.33), body)
+		turn(box(node, V(0.078, 0.078, 0.22), V(0, 0.02, -0.33), STEEL), rotZ(0.785))
+		vents(node, 0.113, 0.02, -0.401, 0.042, 0.04, 4)
 		box(node, V(0.11, 0.11, 0.032), V(0, 0.02, -0.46), GREEN, "accent")
 		box(node, V(0.066, 0.066, 0.004), V(0, 0.02, -0.478), BLACK)
 		box(node, V(0.09, 0.105, 0.17), V(0, 0.005, 0.085), body)
@@ -427,7 +444,7 @@ return function(Guns, kit)
 
 	function Guns.flamethrower(parent, skin: Color3)
 		local node = Node.new(parent)
-		box(node, V(0.092, 0.1, 0.32), V(0, 0.0, 0.04), DARK)
+		receiver(node, 0.092, 0.1, 0.32, 0, 0.04, STEEL)
 		box(node, V(0.052, 0.052, 0.34), V(0, 0.022, -0.29), STEEL)
 		for i = 0, 3 do
 			box(node, V(0.07, 0.07, 0.014), V(0, 0.022, -0.2 - i * 0.05), DARK, "accent")
@@ -460,6 +477,9 @@ return function(Guns, kit)
 		local node = Node.new(parent)
 		box(node, V(0.1, 0.12, 0.34), V(0, 0, 0.04), WHITE, "mod")
 		box(node, V(0.106, 0.03, 0.3), V(0, 0.02, 0.04), DARK, "accent")
+		for i = 0, 2 do
+			turn(box(node, V(0.111, 0.055, 0.021), V(0, 0.009, 0.035 + i * 0.052), STEEL, "mod"), rotX(-0.5))
+		end
 		box(node, V(0.032, 0.036, 0.62), V(0, 0.062, -0.43), DARK)
 		box(node, V(0.032, 0.036, 0.62), V(0, -0.028, -0.43), DARK)
 		local coils = {}
@@ -498,6 +518,8 @@ return function(Guns, kit)
 		box(node, V(0.046, 0.13, 0.052), Vector3.zero, DARK, "wood")
 		for _, s in { -1, 1 } do
 			turn(box(node, V(0.038, 0.13, 0.036), V(0, 0.122 * s, 0.012), WOOD, "wood"), rotX(0.18 * s))
+			turn(box(node, V(0.042, 0.116, 0.024), V(0, 0.105 * s, -0.009), STEEL), rotX(0.36 * s))
+			turn(box(node, V(0.052, 0.024, 0.024), V(0, 0.124 * s, 0.004), BRASS, "accent"), rotX(0.785))
 			turn(box(node, V(0.032, 0.13, 0.03), V(0, 0.243 * s, 0.05), WOOD, "wood"), rotX(0.38 * s))
 			turn(box(node, V(0.025, 0.11, 0.024), V(0, 0.34 * s, 0.095), WOOD, "wood"), rotX(0.28 * s))
 			turn(box(node, V(0.022, 0.06, 0.02), V(0, 0.405 * s, 0.092), GOLD, "accent"), rotX(-0.38 * s))
@@ -552,6 +574,8 @@ return function(Guns, kit)
 	function Guns.crossbow(parent, skin: Color3)
 		local node = Node.new(parent)
 		box(node, V(0.062, 0.08, 0.5), V(0, -0.012, -0.02), WOOD, "wood")
+		box(node, V(0.068, 0.03, 0.37), V(0, -0.026, -0.045), STEEL)
+		vents(node, 0.073, -0.026, -0.19, 0.05, 0.022, 4)
 		local butt = turn(box(node, V(0.066, 0.13, 0.15), V(0, -0.046, 0.3), WOOD, "wood"), rotX(-0.08))
 		box(node, V(0.032, 0.02, 0.44), V(0, 0.036, -0.08), DARK)
 		for _, s in { -1, 1 } do
@@ -592,7 +616,8 @@ return function(Guns, kit)
 			turn(box(node, V(0.034, 0.028, 0.028), V(0, 0, -0.035 + i * 0.044), RED, "accent"), rotX(0.785))
 		end
 		box(node, V(0.04, 0.048, 0.022), V(0, 0, 0.188), GOLD, "accent")
-		box(node, V(0.092, 0.1, 0.018), V(0, 0, -0.082), DARK, "mod")
+		box(node, V(0.081, 0.096, 0.018), V(0, 0, -0.082), DARK, "mod")
+		turn(box(node, V(0.084, 0.084, 0.0185), V(0, 0, -0.082), DARK, "mod"), rotZ(0.785))
 		turn(box(node, V(0.076, 0.076, 0.02), V(0, 0, -0.082), GOLD, "accent"), rotZ(0.785))
 		box(node, V(0.024, 0.05, 0.035), V(0, 0, -0.108), GOLD, "accent")
 		-- клинок чуть изогнут, по лезвию идёт красное свечение
@@ -605,6 +630,7 @@ return function(Guns, kit)
 			local at, lean, length, height = piece[1] :: Vector3, piece[2] :: number, piece[3] :: number, piece[4] :: number
 			turn(box(node, V(0.012, height, length), at, C(0.82, 0.85, 0.92)), rotX(lean))
 			turn(box(node, V(0.015, 0.012, length), at + V(0, height * 0.32, 0), C(0.45, 0.48, 0.56), "accent"), rotX(lean))
+			turn(box(node, V(0.014, 0.006, length), at - V(0, 0.004, 0), STEEL, "trim"), rotX(lean))
 			turn(neon(node, V(0.007, 0.009, length), at - V(0, height * 0.52, 0), C(1.0, 0.1, 0.08)), rotX(lean))
 		end
 		turn(box(node, V(0.011, 0.028, 0.08), V(0, 0.064, -0.815), C(0.82, 0.85, 0.92)), rotX(0.34))

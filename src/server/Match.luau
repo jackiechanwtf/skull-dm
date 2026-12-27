@@ -187,18 +187,8 @@ function Match:quit(player)
 end
 
 -- открыть кейс: кубик только здесь, клиенту уходит уже готовый ответ
-function Match:open_case(actor)
-	local profile = actor.profile
-	if not profile.loaded or self.time - (actor.case_at or -10) < 1 then
-		return
-	end
-	if profile.skulls < Cases.PRICE then
-		self.send.to(actor.player, "case_result", false)
-		return
-	end
-	actor.case_at = self.time
-	self.rng = self.rng or Random.new()
-	local index, rarity, effect, dry = Cases.roll(self.rng, profile.pity)
+local function grant_case(profile, rng)
+	local index, rarity, effect, dry = Cases.roll(rng, profile.pity)
 	profile.skulls -= Cases.PRICE
 	profile.pity = dry
 	local refund = 0
@@ -216,9 +206,28 @@ function Match:open_case(actor)
 		profile.skins[key] = true
 	end
 	profile.skulls += refund
+	return { index = index, rarity = rarity, effect = effect, refund = refund }
+end
+
+function Match:open_case(actor, amount, request)
+	local profile = actor.profile
+	if amount == nil then amount = 1 end
+	if type(request) ~= "number" then request = nil end
+	if type(amount) ~= "number" or amount % 1 ~= 0 or amount < 1 or amount > Cases.BATCH
+		or not profile.loaded or self.time - (actor.case_at or -10) < 1 or profile.skulls < Cases.PRICE * amount then
+		self.send.to(actor.player, "case_result", false, nil, nil, nil, nil, nil, request)
+		return
+	end
+	actor.case_at = self.time
+	self.rng = self.rng or Random.new()
+	local drops = table.create(amount)
+	for i = 1, amount do
+		drops[i] = grant_case(profile, self.rng)
+	end
 	profile.dirty = true
 	self.profiles:save(actor.id, profile)
-	self.send.to(actor.player, "case_result", true, index, rarity, refund, effect)
+	local first = drops[1]
+	self.send.to(actor.player, "case_result", true, first.index, first.rarity, first.refund, first.effect, drops, request)
 end
 
 function Match:send_profile(actor)
@@ -764,9 +773,8 @@ function Match:message(player, what, ...)
 			end
 		end
 		self:send_profile(actor)
-		self:send_profile(actor)
 	elseif what == "open_case" then
-		self:open_case(actor)
+		self:open_case(actor, ...)
 		self:send_profile(actor)
 	elseif what == "equip" then
 		local slot, id = ...

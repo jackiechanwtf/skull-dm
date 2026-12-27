@@ -37,6 +37,7 @@ C.DEFAULTS = {
 	utility = "grapple", -- приблуда на клавише G: "grapple", "flash" или "stim"
 	keys_rev = 2, -- чтобы старые сохранения не вернули прежние клавиши по умолчанию
 	-- прицел на экране: длина палок, отступ, толщина, точка и чёрная окантовка
+	cross_dynamic = true,
 	cross_size = 8.0,
 	cross_gap = 4.0,
 	cross_width = 2.0,

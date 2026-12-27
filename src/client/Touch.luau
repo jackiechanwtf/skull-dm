@@ -12,7 +12,7 @@ local max = math.max
 
 local C = Color3.new
 local WHITE = C(1, 1, 1)
-local BLACK = C(0, 0, 0)
+local Theme = require(script.Parent.Theme)
 
 local PC_UI, TOUCH_UI = Canvas.UI, 1.0
 local STICK = 74 -- насколько уходит кружок стика
@@ -282,9 +282,8 @@ function T:draw(g)
 		local x, y = self:spot(button)
 		local on = held[button.id] or (button.id == "aim" and self.aim_on)
 		local fire = button.id == "fire" or button.id == "fire2"
-		g:circle(x, y, button.r, if on then C(1.0, 0.74, 0.16) elseif fire then C(0.75, 0.12, 0.1) else BLACK,
-			if on then 0.75 elseif fire then 0.42 else 0.34)
-		g:arc(x, y, button.r, 0, math.pi * 2, 40, WHITE, 0.4, 2)
+		g:circle(x, y, button.r, if on then Theme.Accent elseif fire then Theme.Raised else Theme.Navy,
+			if on then 0.78 elseif fire then 0.48 else 0.36)
 		symbol(g, button.id, x, y, button.r, WHITE, 0.95)
 	end
 	local stick = self:stick()
@@ -301,9 +300,9 @@ function T:draw(g)
 	end
 	local alpha = if stick then 1 else 0.45
 	local sprinting = Input.virtual.sprint == true
-	g:circle(bx, by, STICK, BLACK, 0.22 * alpha)
-	g:arc(bx, by, STICK, 0, math.pi * 2, 44, if sprinting then C(1.0, 0.74, 0.16) else WHITE, 0.45 * alpha, 2.5)
-	g:circle(kx, ky, 30, if sprinting then C(1.0, 0.74, 0.16) else WHITE, 0.6 * alpha)
+	g:circle(bx, by, STICK, Theme.Navy, 0.22 * alpha)
+	g:arc(bx, by, STICK, 0, math.pi * 2, 44, if sprinting then Theme.Highlight else WHITE, 0.45 * alpha, 2.5)
+	g:circle(kx, ky, 30, if sprinting then Theme.Highlight else WHITE, 0.6 * alpha)
 end
 
 return T
