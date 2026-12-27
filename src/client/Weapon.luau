@@ -1952,6 +1952,13 @@ function Weapon:shoot()
 	local item = self.item
 	local fire = self.specs[item.kind].fire
 	if fire ~= "melee" then
+		-- При выстреле вбок направляем модель по прицелу, не меняя траекторию подката.
+		local player = self.player
+		if not player.wall.riding and (player.sliding or fire == "pellets") then
+			player.target_yaw = player.yaw
+			player.model_yaw = player.yaw
+			player.model_cf = rotY(player.yaw)
+		end
 		item.ammo -= 1
 	end
 	self.rest = 0
@@ -2121,11 +2128,6 @@ end
 function Weapon:shoot_pellets()
 	local player = self.player
 	local id = self.item.kind
-	if not player.sliding and not player.wall.riding then
-		player.target_yaw = player.yaw
-		player.model_yaw = player.yaw
-		player.model_cf = rotY(player.yaw)
-	end
 	local view = self:camera_cframe()
 	self.aim_info = self:trace(view.LookVector)
 	local angle = self:pellet_angle()

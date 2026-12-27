@@ -236,8 +236,9 @@ function T:update()
 	virtual.back = uy > EDGE
 	virtual.left = ux < -EDGE
 	virtual.right = ux > EDGE
-	-- стрельба и прицел не дают бежать, поэтому с ними бег сам отключается
-	virtual.sprint = length >= STICK * RUN and uy < 0.2 and not virtual.fire and not self.aim_on
+	-- Полный наклон стика позволяет начать подкат даже с зажатым огнём или прицелом.
+	virtual.slide_run = length >= STICK * RUN and uy < 0.2
+	virtual.sprint = virtual.slide_run and not virtual.fire and not self.aim_on
 end
 
 -- Значки кнопок прямоугольниками: без картинок
