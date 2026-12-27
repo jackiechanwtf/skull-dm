@@ -1,5 +1,8 @@
 * text=auto eol=lf
 *.luau text eol=lf
 *.json text eol=lf
+*.sh text eol=lf
 *.bat text eol=crlf
 *.rbxl binary
+# map districts: never merge two versions line by line, stop with a conflict instead
+*.rbxmx -text merge=binary

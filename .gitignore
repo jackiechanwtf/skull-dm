@@ -1,5 +1,7 @@
-# rojo.exe downloaded by setup.bat
+# rojo and lune downloaded by setup
 /tools/
+# local copies built from the repository
+/build/
 # Studio and system files
 *.rbxl.lock
 *.rbxlx.lock

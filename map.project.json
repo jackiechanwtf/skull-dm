@@ -1,0 +1,9 @@
+{
+  "name": "SkullDMMap",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "Map": { "$path": "map" }
+    }
+  }
+}

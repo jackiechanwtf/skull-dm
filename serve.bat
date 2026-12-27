@@ -5,7 +5,7 @@ if not exist tools\rojo.exe (
   pause
   exit /b 1
 )
-echo Keep this window open while you work.
+echo CODE sync. Keep this window open while you work.
 echo In Studio: Plugins - Rojo - Connect.
 tools\rojo.exe serve default.project.json
 pause
