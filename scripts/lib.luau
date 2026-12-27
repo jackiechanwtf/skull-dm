@@ -16,6 +16,13 @@ lib.CODE = {
 local SKIP = {
 	Name = true, ClassName = true, Parent = true, Archivable = true, UniqueId = true,
 	HistoryId = true, SourceAssetId = true, Capabilities = true, Sandboxed = true,
+	-- вычисляются из других свойств или не хранятся в файле
+	Position = true, Orientation = true, Rotation = true, WorldPivot = true, BrickColor = true,
+	brickColor = true, formFactor = true, FormFactor = true, Elasticity = true, Friction = true,
+	AssemblyLinearVelocity = true, AssemblyAngularVelocity = true, Velocity = true, RotVelocity = true,
+	LocalTransparencyModifier = true, CollisionGroupId = true, RobloxLocked = true, archivable = true,
+	Localize = true, BackgroundColor = true, BorderColor = true, Font = true, FontSize = true,
+	TextColor = true, TextWrap = true,
 }
 
 local db = roblox.getReflectionDatabase()
