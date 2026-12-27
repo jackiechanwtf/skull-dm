@@ -601,7 +601,8 @@ function Player:step(delta: number)
 		and math.abs(Mathx.angle_difference(self.target_yaw, self.yaw)) < 0.01
 	-- с оружием в руках смотрим туда же, куда камера (как в Fortnite): ствол всегда по прицелу.
 	-- отворачиваемся только в спринте, на стене и в подкате без стрельбы
-	local ready = Input.captured() and not self.sliding
+	-- Между выстрелами очереди не разворачиваем ствол обратно вдоль подката.
+	local ready = Input.captured() and (not self.sliding or self.weapon.rest < 0.18)
 	if not self.sprinting and not wall.riding and (ready or self:wants_fire() or self.lean ~= 0) then
 		self.target_yaw = self.yaw
 		self.follow_camera = true
@@ -696,7 +697,7 @@ function Player:update_stance(delta: number, direction: Vector3)
 				self.press_buffer = 0
 				self.want_stand = true
 			end
-		elseif shift and direction ~= Vector3.zero then
+		elseif (shift or Input.virtual.slide_run) and direction ~= Vector3.zero then
 			if self.slide_cooldown <= 0 then
 				self.press_buffer = 0
 				self:start_slide(direction)
@@ -810,6 +811,8 @@ function Player:slide_wait(): number
 end
 
 function Player:start_slide(direction: Vector3)
+	-- При приземлении спринт уже рассчитан. Освобождаем оружие до шага стрельбы.
+	self.sprinting = false
 	self.sliding = true
 	self.slide_time = 0
 	self.slide_dir = direction
