@@ -1,0 +1,295 @@
+-- Скины персонажа и раскраски оружия. Чтобы добавить свой, допиши строчку в список
+local Config = require(script.Parent.Config)
+local Stickman = require(script.Parent.Stickman)
+local Wardrobe = require(script.Parent.Wardrobe)
+
+local C = Color3.new
+
+local Skins = {}
+
+-- Скин это набор вещей гардероба (Wardrobe). Новые только в конец: в сохранении набор
+-- записан своим номером. Наборы с case падают только из кейса целиком и не продаются,
+-- наградные открываются уровнем (level) или семью входами подряд (streak)
+local function set(name: string, about: string, data, items)
+	data.name, data.about = name, about
+	data.items = items
+	return data
+end
+
+-- все части набора под его ключом
+local function full(id: string)
+	return { head = id, face = id, top = id, back = id, hands = id, legs = id, shoes = id, effect = "none" }
+end
+
+Skins.CHARACTERS = {
+	set("Agent", "The classic suit.", {},
+		{ head = "hair", face = "shades", top = "suit", back = "none", hands = "bare", legs = "suit", shoes = "brown", effect = "none" }),
+	set("Ninja", "A giant shuriken and a scarf in the wind.", { case = "rare" }, full("ninja")),
+	set("Juggernaut", "A walking bomb suit.", { case = "rare" }, full("juggernaut")),
+	set("Synthwave", "Boombox on your back, the beat never stops.", { case = "rare" }, full("synth")),
+	set("Reaper", "Black hood, void mask, one clean blade.", { case = "epic" }, full("reaper")),
+	set("Dino", "Full dinosaur. Wagging tail included.", { case = "rare" }, full("dino")),
+	set("Cowboy", "Poncho, spurs and a coffin full of dynamite.", { case = "rare" }, full("cowboy")),
+	set("Samurai", "Red armor, golden crescent, war banner and a great sword.", { case = "epic" }, full("samurai")),
+	set("Demon", "Flapping wings, horns and lava veins.", { case = "legendary" }, full("demon")),
+	set("Yeti", "White fur and a back full of ice.", { case = "epic" }, full("yeti")),
+	set("Cyborg", "Glowing core and live thrusters.", { case = "epic" }, full("cyborg")),
+	set("Shark", "Fins, teeth and a swimming tail.", { case = "epic" }, full("shark")),
+	set("Seraph", "Wings of light.", { case = "legendary" }, full("seraph")),
+	set("Astronaut", "Jetpack and moon boots.", { case = "epic" }, full("astronaut")),
+	set("Skull King", "Three skulls circle their king.", { case = "legendary" }, full("king")),
+	set("Nightshift", "Reward: log in 7 days in a row.", { streak = true }, full("phantom")),
+	set("Bone Hunter", "Reward: reach level 10.", { level = 10 }, full("hunter")),
+	set("Gold Reaper", "Reward: reach level 25.", { level = 25 }, full("gold")),
+}
+
+Skins.GUNS = {
+	{ name = "Standard" },
+	{ name = "Gold", price = 20, metal = C(0.9, 0.66, 0.16), accent = C(1.0, 0.88, 0.45), wood = C(0.11, 0.085, 0.07), shine = true },
+	{ name = "Arctic", price = 5, metal = C(0.85, 0.89, 0.94), accent = C(0.15, 0.68, 1.0), wood = C(0.22, 0.29, 0.4) },
+	{ name = "Blood", price = 8, metal = C(0.45, 0.03, 0.04), accent = C(0.9, 0.86, 0.74), wood = C(0.07, 0.05, 0.05) },
+	{ name = "Neon", price = 12, metal = C(0.09, 0.08, 0.14), accent = C(0.1, 1.0, 0.85), wood = C(1.0, 0.14, 0.65), glow = true },
+	{ name = "Bone", level = 5, metal = C(0.84, 0.81, 0.7), accent = C(0.75, 0.06, 0.05), wood = C(0.3, 0.23, 0.17) },
+	{ name = "Toxic", level = 15, metal = C(0.07, 0.11, 0.06), accent = C(0.45, 1.0, 0.12), wood = C(0.22, 0.8, 0.08), glow = true },
+	{ name = "Void", level = 30, metal = C(0.05, 0.025, 0.09), accent = C(0.75, 0.3, 1.0), wood = C(0.45, 0.08, 0.95), glow = true },
+}
+
+-- Магазин: цена в черепах (0: есть у всех) и как купленное пишется в сохранении.
+-- Наградные за черепа не купить: у них цена бесконечная
+function Skins.price(kind: string, index: number): number
+	local list = if kind == "character" then Skins.CHARACTERS else Skins.GUNS
+	local look = list[index]
+	if not look or look.level or look.streak or look.case then
+		return math.huge
+	end
+	return look.price or 0
+end
+
+function Skins.exists(kind: string, index: number): boolean
+	local list = if kind == "character" then Skins.CHARACTERS else Skins.GUNS
+	return list[index] ~= nil
+end
+
+-- наградные скины, положенные на этом уровне (ключи как в сохранении)
+function Skins.earned(level: number): { string }
+	local out = {}
+	for _, kind in { "character", "weapon" } do
+		for i, look in (if kind == "character" then Skins.CHARACTERS else Skins.GUNS) do
+			if look.level and level >= look.level then
+				table.insert(out, Skins.key(kind, i))
+			end
+		end
+	end
+	return out
+end
+
+-- ключ скина за семь входов подряд
+function Skins.streak_key(): string?
+	for i, look in Skins.CHARACTERS do
+		if look.streak then
+			return Skins.key("character", i)
+		end
+	end
+	return nil
+end
+
+function Skins.key(kind: string, index: number): string
+	return `{if kind == "character" then "c" else "g"}{index}`
+end
+
+-- Вещи гардероба ----------------------------------------------------------
+-- Части набора по отдельности не продаются: они свои, пока свой весь набор
+
+local SOURCES = {}
+for i, look in Skins.CHARACTERS do
+	for slot, id in look.items do
+		assert(Wardrobe.item(slot, id), `SKULL DM: в наборе {look.name} нет вещи {slot}/{id}`)
+		local key = Wardrobe.key(slot, id)
+		SOURCES[key] = SOURCES[key] or i
+	end
+end
+
+-- номер набора, в котором лежит эта вещь
+function Skins.source(slot: string, id: string): number?
+	return SOURCES[Wardrobe.key(slot, id)]
+end
+
+function Skins.owns_set(owned, index: number): boolean
+	return Skins.price("character", index) == 0 or owned[Skins.key("character", index)] == true
+end
+
+function Skins.owns_item(owned, slot: string, id: string): boolean
+	local item = Wardrobe.item(slot, id)
+	if not item then
+		return false
+	end
+	if item.free then
+		return true
+	end
+	local set = Skins.source(slot, id)
+	return set ~= nil and Skins.owns_set(owned, set)
+end
+
+-- basic, rare, epic, legendary или reward: цвет карточки набора
+function Skins.set_rarity(index: number): string
+	local look = Skins.CHARACTERS[index]
+	if look.level or look.streak then
+		return "reward"
+	end
+	return look.case or "basic"
+end
+
+function Skins.rarity(slot: string, id: string): string
+	local item = Wardrobe.item(slot, id)
+	if slot == "effect" then
+		return if id == "none" then "basic" else "unusual"
+	end
+	local set = Skins.source(slot, id)
+	if not item or item.free or not set then
+		return "basic"
+	end
+	return Skins.set_rarity(set)
+end
+
+-- что на ком будет: набор skin, поверх него выбранные вещи wear ({ слот = id })
+function Skins.outfit(skin: number, wear): { [string]: string }
+	local out = table.clone(Skins.CHARACTERS[math.clamp(skin, 1, #Skins.CHARACTERS)].items)
+	for slot, id in wear or {} do
+		if Wardrobe.item(slot, id) then
+			out[slot] = id
+		end
+	end
+	return out
+end
+
+function Skins.look(skin: number, wear)
+	return Wardrobe.compose(Skins.outfit(skin, wear))
+end
+
+-- Аньюжки ------------------------------------------------------------------
+
+function Skins.owns_unusual(owned, hat: string, effect: string): boolean
+	return owned[Wardrobe.unusual_key(hat, effect)] == true
+end
+
+-- все свои аньюжные шапки, в порядке гардероба
+function Skins.unusuals(owned): { { hat: string, effect: string } }
+	local out = {}
+	for _, hat in Wardrobe.ITEMS.head do
+		for _, fx in Wardrobe.ITEMS.effect do
+			if Skins.owns_unusual(owned, hat.id, fx.id) then
+				table.insert(out, { hat = hat.id, effect = fx.id })
+			end
+		end
+	end
+	return out
+end
+
+-- из выбранных вещей остаётся только то, что у игрока есть. skin это уже проверенный набор.
+-- Эффект сам по себе не носят: он приходит с аньюжной шапкой или с набором
+function Skins.valid_wear(owned, skin: number, wear): { [string]: string }
+	local out = {}
+	if type(wear) ~= "table" then
+		return out
+	end
+	local set = Skins.CHARACTERS[math.clamp(skin, 1, #Skins.CHARACTERS)].items
+	local head = if type(wear.head) == "string" and wear.head ~= "" then wear.head else set.head
+	local effect = wear.effect
+	local unusual = type(effect) == "string" and effect ~= "none" and Skins.owns_unusual(owned, head, effect)
+	for _, slot in Wardrobe.SLOTS do
+		local id = wear[slot.id]
+		if type(id) ~= "string" or id == "" then
+			continue
+		end
+		if slot.id == "effect" then
+			if unusual or id == "none" or id == set.effect then
+				out.effect = id
+			end
+		elseif (slot.id == "head" and unusual) or Skins.owns_item(owned, slot.id, id) then
+			out[slot.id] = id
+		end
+	end
+	-- эффект набора держится только на его шапке
+	if out.head and out.head ~= set.head and not unusual then
+		out.effect = "none"
+	end
+	return out
+end
+
+-- выбранные вещи из настроек: пустая строка значит «как в наборе»
+function Skins.wear(): { [string]: string }
+	local out = {}
+	for _, slot in Wardrobe.SLOTS do
+		local id = Config.values["wear_" .. slot.id]
+		if id ~= "" and Wardrobe.item(slot.id, id) then
+			out[slot.id] = id
+		end
+	end
+	return out
+end
+
+function Skins.character()
+	return Skins.CHARACTERS[math.clamp(Config.values.skin, 1, #Skins.CHARACTERS)]
+end
+
+function Skins.gun()
+	return Skins.GUNS[math.clamp(Config.values.gun_skin, 1, #Skins.GUNS)]
+end
+
+local function paint(node, look, hands: Color3)
+	for _, child in node.children do
+		if not child.size then
+			paint(child, look, hands) -- затвор, крышка и другие подвижные группы
+			continue
+		end
+		local role = child.role
+		if not role or role == "glass" or role == "liquid" or role == "cap" then
+			continue -- зелье скинами не красится
+		end
+		local color = if role == "hand" then hands else (look[role] or child.base)
+		local shine = look.shine and (role == "metal" or role == "accent")
+		local glow = look.glow and (role == "accent" or role == "wood")
+		child.color = if glow then color:Lerp(C(0, 0, 0), 0.12) else color
+		child.material = if glow then Enum.Material.Neon elseif shine then Enum.Material.Metal else Enum.Material.SmoothPlastic
+		child.reflect = if shine then 0.2 else 0
+		if #child.children > 0 then
+			paint(child, look, hands)
+		end
+	end
+end
+
+local function at(list, i: number)
+	return list[math.clamp(i, 1, #list)]
+end
+
+-- Покрасить один ствол отдельно от персонажа
+function Skins.paint(node, gun_skin: number)
+	paint(node, at(Skins.GUNS, gun_skin), Stickman.SKIN)
+end
+
+-- Одевает модель и красит список оружия. Возвращает цвет кистей
+function Skins.dress(model, nodes, skin: number, gun_skin: number, wear): Color3
+	local look = Skins.look(skin, wear)
+	model:wear(look)
+	local hands = look.gloves or look.skin or Stickman.SKIN
+	for _, node in nodes do
+		paint(node, at(Skins.GUNS, gun_skin), hands)
+	end
+	return hands
+end
+
+-- Свой персонаж и всё оружие в инвентаре по настройкам
+-- skin, gun_skin и wear: примерка в магазине, без них то, что надето
+function Skins.apply(model, weapon, skin: number?, gun_skin: number?, wear)
+	local nodes = {}
+	for _, item in weapon.items do
+		table.insert(nodes, item.parts.node)
+	end
+	local hands = Skins.dress(model, nodes, skin or Config.values.skin, gun_skin or Config.values.gun_skin,
+		wear or Skins.wear())
+	for _, child in weapon.wall_hand.children do
+		child.color, child.base = hands, hands
+	end
+end
+
+return Skins

@@ -1,0 +1,669 @@
+-- Чувак в костюме из блоков: позы и анимации из stickman.gd
+local Mathx = require(script.Parent.Mathx)
+local Node = require(script.Parent.Node)
+local HeadFx = require(script.Parent.HeadFx)
+
+local V = Vector3.new
+local sin, cos, max, min, floor, clamp, atan = math.sin, math.cos, math.max, math.min, math.floor, math.clamp, math.atan
+local PI, TAU = math.pi, math.pi * 2
+local lerp, smoothstep, move_toward = Mathx.lerp, Mathx.smoothstep, Mathx.move_toward
+local rotX, rotY, rotZ, axis, normalized = Mathx.rotX, Mathx.rotY, Mathx.rotZ, Mathx.axis, Mathx.normalized
+
+local Stickman = {}
+Stickman.__index = Stickman
+
+local C = Color3.new
+Stickman.SKIN = C(0.89, 0.69, 0.53)
+local JACKET = C(0.15, 0.17, 0.23)
+local SLEEVE = C(0.19, 0.21, 0.28)
+local PANTS = C(0.12, 0.13, 0.17)
+local SHIRT = C(0.92, 0.93, 0.95)
+local TIE = C(0.55, 0.07, 0.11)
+local SHOE = C(0.29, 0.24, 0.21)
+local BLACK = C(0.05, 0.05, 0.06)
+local HAIR = C(0.2, 0.13, 0.09)
+
+local GROUND = -0.95
+local THIGH = 0.5
+local SHIN = 0.54
+local LEG = THIGH + SHIN
+local UPPER_ARM = 0.28
+local FOREARM = 0.3
+local SHOULDER_X = 0.215
+-- насколько все блоки туловища шире и толще: скины надеты на них и растут вместе
+local WIDE = V(1.2, 1.0, 1.22)
+local HEAD_WIDE = V(1.08, 1.02, 1.08)
+local SHOULDER_Y = 0.43
+local CHEST_TURN = -0.5
+Stickman.CHEST_TURN = CHEST_TURN
+local LEAN_PIVOT = 0.83
+local SLIDE_HIP = 0.3
+local SLIDE_TILT = 0.6
+local CROUCH_HIP = 0.42
+local CROUCH_LEAN = 0.5
+
+Stickman.RUN_STRIDE = 0.46
+local RUN_STRIDE = 0.46
+local SPRINT_STRIDE = 0.62
+local RUN_CADENCE = 1.57
+local SPRINT_CADENCE = 13.5
+local BOUNCE = 0.06
+local HIP_SWAY = 0.04
+local TWIST = 0.12
+local RUN_LEAN = 0.07
+local SPRINT_LEAN = 0.38
+local READY_LEAN = 0.08
+local RUN_READY_LEAN = 0.2
+-- корпус идёт за взглядом вверх и вниз, голова доворачивает остальное
+Stickman.TORSO_PITCH = 0.55
+local HEAD_PITCH = 0.35
+
+local FORWARD = V(0, 0, -1)
+local UP = V(0, 1, 0)
+local RIGHT = V(1, 0, 0)
+
+-- colors: { suit, sleeve, pants } для ботов
+function Stickman.new(colors)
+	local self = setmetatable({
+		phase = 0, stride = 0, run_k = 0, recoil = 0, recoil_speed = 0, torso_turn = 0, aim_turn = 0, aim_pitch = 0, breath = 0, exertion = 0,
+		idle_time = 0, calm = 1, sprint_from = 8, idle_stance = true, look = 0, look_goal = 0, carry = 0,
+		-- стойка под ствол: разворот плеч и куда смотрят локти (nil: как с автоматом)
+		chest_goal = CHEST_TURN, chest_turn = CHEST_TURN, poles = nil,
+		look_left = 1.5, tilt = CFrame.identity, last_dir = FORWARD, on_step = nil,
+		arms = {}, legs = {}, shades = {}, shade_base = {}, hair_top = {}, hair_rest = {}, extras = {}, mats = {},
+		bands = {}, fx = nil, fx_time = 0, fx_lift = 0, anims = {}, suit = {},
+		-- для ткани, хвоста и крыльев: отлёт назад и вбок, скорость, полёт и фаза взмаха
+		motion = { lift = 0, sway = 0, speed = 0, air = 0, slide = 0, extra = 0, lift_v = 0, sway_v = 0, spread = 1 },
+	}, Stickman)
+	local skin = Stickman.SKIN
+	local jacket = colors and colors.suit or JACKET
+	local sleeve = colors and colors.sleeve or SLEEVE
+	local pants = colors and colors.pants or PANTS
+	local mouth = C(skin.R * 0.55, skin.G * 0.55, skin.B * 0.55)
+	local box = Node.box
+
+	local root = Node.new(nil)
+	self.root = root
+	local upper = Node.new(root)
+	self.upper = upper
+	-- сюда вешаются эффекты над головой: идут за ней, но не наклоняются
+	self.halo = Node.new(root)
+	self.hips = {
+		box(upper, V(0.39, 0.12, 0.244), V(0, -0.01, 0), pants),
+		box(upper, V(0.41, 0.07, 0.266), V(0, 0.055, 0), BLACK),
+		box(upper, V(0.06, 0.045, 0.01), V(0, 0.055, -0.135), SHIRT),
+	}
+	-- мелочи костюма агента: у своих нарядов их прячут
+	local function suit(node)
+		table.insert(self.suit, node)
+		return node
+	end
+	suit(self.hips[3])
+	local waist = Node.new(upper)
+	self.waist = waist
+	waist.scale = WIDE
+	box(waist, V(0.31, 0.19, 0.2), V(0, 0.175, 0), jacket)
+	for _, y in { 0.13, 0.21 } do
+		suit(box(waist, V(0.022, 0.022, 0.012), V(0, y, -0.103), BLACK))
+	end
+
+	local chest = Node.new(upper)
+	self.chest = chest
+	box(chest, V(0.37, 0.25, 0.22), V(0, 0.375, 0), jacket)
+	suit(box(chest, V(0.11, 0.17, 0.012), V(0, 0.415, -0.112), SHIRT))
+	suit(box(chest, V(0.042, 0.19, 0.012), V(0, 0.39, -0.12), TIE))
+	suit(box(chest, V(0.058, 0.04, 0.016), V(0, 0.478, -0.122), TIE))
+	for _, side in { -1, 1 } do
+		local lapel = suit(box(chest, V(0.05, 0.21, 0.014), V(0.066 * side, 0.4, -0.121), sleeve))
+		lapel.cf = lapel.cf * rotZ(-0.27 * side)
+		box(chest, V(0.135, 0.115, 0.17), V(SHOULDER_X * side, SHOULDER_Y + 0.012, 0), sleeve)
+	end
+	suit(box(chest, V(0.07, 0.016, 0.012), V(-0.115, 0.4, -0.113), SHIRT))
+
+	local head = Node.new(upper)
+	self.head = head
+	head.cf = CFrame.new(0, 0.525, 0)
+	head.scale = HEAD_WIDE
+	box(head, V(0.11, 0.07, 0.11), V(0, -0.005, 0), skin)
+	box(head, V(0.24, 0.24, 0.235), V(0, 0.12, 0), skin)
+	table.insert(self.hair_top, box(head, V(0.265, 0.07, 0.26), V(0, 0.265, 0.005), HAIR))
+	local quiff = box(head, V(0.235, 0.055, 0.17), V(0, 0.315, -0.035), HAIR)
+	quiff.cf = quiff.cf * rotX(0.2)
+	table.insert(self.hair_top, quiff)
+	table.insert(self.hair_rest, box(head, V(0.265, 0.2, 0.055), V(0, 0.17, 0.122), HAIR))
+	for _, side in { -1, 1 } do
+		table.insert(self.hair_rest, box(head, V(0.02, 0.14, 0.15), V(0.127 * side, 0.195, 0.045), HAIR))
+		table.insert(self.shades, box(head, V(0.092, 0.052, 0.012), V(0.058 * side, 0.145, -0.123), BLACK))
+		table.insert(self.shades, box(head, V(0.012, 0.016, 0.15), V(0.126 * side, 0.163, -0.052), BLACK))
+	end
+	table.insert(self.shades, box(head, V(0.255, 0.014, 0.012), V(0, 0.168, -0.123), BLACK))
+	box(head, V(0.07, 0.012, 0.004), V(0.01, 0.055, -0.118), mouth)
+
+	for i = 1, 2 do
+		self.arms[i] = {
+			box(upper, V(0.152, 0.152, 1), Vector3.zero, sleeve),
+			box(upper, V(0.12, 0.12, 1), Vector3.zero, sleeve),
+			box(upper, V(0.128, 0.128, 1), Vector3.zero, SHIRT),
+		}
+		self.legs[i] = {
+			box(root, V(0.21, 0.23, 1), Vector3.zero, pants),
+			box(root, V(0.182, 0.2, 1), Vector3.zero, pants),
+			box(root, V(0.195, 0.115, 0.31), Vector3.zero, SHOE),
+			box(root, V(0.202, 0.035, 0.32), Vector3.zero, BLACK),
+		}
+	end
+	-- по исходному цвету блока запоминаем, что это за часть одежды
+	local parts = { skin = skin, jacket = jacket, sleeve = sleeve, pants = pants, shirt = SHIRT, tie = TIE, shoe = SHOE, hair = HAIR, mouth = mouth }
+	local function sort(node)
+		for name, color in parts do
+			if node.color == color then
+				self.mats[name] = self.mats[name] or {}
+				table.insert(self.mats[name], node)
+				break
+			end
+		end
+		for _, child in node.children do
+			sort(child)
+		end
+	end
+	sort(root)
+	self:animate(0, Vector3.zero, 0)
+	return self
+end
+
+-- Надевает то, что собрал Wardrobe.compose: цвета базовых блоков, вещи по слотам и эффект.
+-- Ботов не трогают
+function Stickman:wear(look)
+	for _, node in self.extras do
+		node:remove()
+	end
+	table.clear(self.extras)
+	table.clear(self.bands)
+	table.clear(self.anims)
+	for _, node in self.halo.children do
+		node:destroy()
+	end
+	table.clear(self.halo.children)
+	self.fx = nil
+	local base = { skin = Stickman.SKIN, jacket = JACKET, sleeve = SLEEVE, pants = PANTS, shirt = SHIRT, tie = TIE, shoe = SHOE, hair = HAIR }
+	for part, color in base do
+		for _, node in self.mats[part] or {} do
+			node.color = look[part] or color
+		end
+	end
+	local skin = look.skin or Stickman.SKIN
+	for _, node in self.mats.mouth or {} do
+		node.color = C(skin.R * 0.55, skin.G * 0.55, skin.B * 0.55)
+	end
+	-- поверх балаклавы очки и маски сидят чуть дальше от лица
+	local push = if look.masked then 0.012 else 0
+	for i, node in self.shades do
+		self.shade_base[i] = self.shade_base[i] or node.cf
+		node.cf = self.shade_base[i] + V(0, 0, -push)
+		node.visible = look.glasses == true
+	end
+	for _, node in self.suit do
+		node.visible = look.suit == true
+	end
+	self.hips[2].color = look.belt or BLACK
+	for _, node in self.hair_top do
+		node.visible = not look.hat
+	end
+	for _, node in self.hair_rest do
+		node.visible = not look.covers
+	end
+
+	local kit = { skin = skin, push = push }
+	local from -- из какого слота вещь, блоки которой сейчас строятся
+	local function finish(node, neon: boolean?, metal: boolean?)
+		if neon then
+			node.material = Enum.Material.Neon
+		elseif metal then
+			node.material = Enum.Material.Metal
+			node.reflect = 0.18
+		end
+		node.cosmetic = true
+		node.from = from
+		table.insert(self.extras, node)
+		return node
+	end
+	function kit.box(parent, size: Vector3, at: Vector3, color: Color3, opts)
+		local node = finish(Node.box(parent, size, at, color, "cloth"), opts and opts.neon, opts and opts.metal)
+		if opts then
+			if opts.rx or opts.ry or opts.rz then
+				node.cf = node.cf * CFrame.Angles(opts.rx or 0, opts.ry or 0, opts.rz or 0)
+			end
+			node.alpha = opts.alpha or 0
+		end
+		return node
+	end
+	-- обхват руки или ноги на расстоянии z от середины: плюс к плечу и бедру
+	function kit.ring(limb, w: number, h: number, length: number, z: number, color: Color3, opts)
+		local node = kit.box(limb, V(w, h, length), V(0, 0, z), color, opts)
+		return node
+	end
+	-- то, что шевелится: fn(время, движение)
+	function kit.anim(fn)
+		table.insert(self.anims, fn)
+	end
+	-- накладка на руку или ногу: тянется вместе с ней, k это доля длины
+	function kit.band(limb, w: number, h: number, x: number, y: number, k: number, color: Color3, neon: boolean?, metal: boolean?)
+		local node = finish(Node.box(limb, V(w, h, limb.size.Z * k), V(x, y, 0), color, "cloth"), neon, metal)
+		table.insert(self.bands, { node = node, limb = limb, k = k })
+	end
+	-- две полоски по обеим сторонам конечности
+	function kit.stripes(limb, color: Color3)
+		for _, side in { -1, 1 } do
+			for _, y in { -0.028, 0.028 } do
+				kit.band(limb, 0.008, 0.022, side * (limb.size.X / 2 + 0.002), y, 1.0, color)
+			end
+		end
+	end
+	function kit.eyes(color: Color3, neon: boolean?, w: number?)
+		for _, side in { -1, 1 } do
+			kit.box(self.head, V(w or 0.04, 0.022, 0.008), V(0.052 * side, 0.146, -0.121 - push), color, { neon = neon })
+		end
+	end
+	self.pack = nil
+	for _, item in look.pieces do
+		from = item.slot
+		if item.slot == "back" then
+			-- всё, что на спине, висит в одном «рюкзаке»: в бою он поджат к лопаткам,
+			-- в меню раскрыт в полный размер
+			local chest = self.chest
+			local pack = Node.new(chest)
+			table.insert(self.extras, pack)
+			self.pack, self.chest = pack, pack
+			item.build(self, look, kit)
+			self.chest = chest
+		else
+			item.build(self, look, kit)
+		end
+	end
+	self:fold_pack()
+	if look.fx then
+		self.fx_lift = look.lift or 0 -- над высокой шапкой эффект выше
+		self.fx = HeadFx[look.fx](self.halo)
+	end
+	self:animate_fx(0)
+end
+
+-- точка на спине, к которой всё поджимается, и насколько в бою
+local PACK_AT, PACK_SMALL = V(0, 0.36, 0.11), 0.8
+
+function Stickman:fold_pack()
+	local pack = self.pack
+	if not pack then
+		return
+	end
+	local k = PACK_SMALL + (1 - PACK_SMALL) * self.motion.spread
+	pack.scale = V(k, k, k)
+	pack.cf = CFrame.new(PACK_AT * (1 - k))
+end
+
+-- крылья, хвосты, огонь и эффект над головой
+function Stickman:animate_fx(delta: number)
+	if not self.fx and #self.anims == 0 then
+		return
+	end
+	self.fx_time += delta
+	self:fold_pack()
+	for _, move in self.anims do
+		move(self.fx_time, self.motion)
+	end
+	if self.fx then
+		self.halo.cf = CFrame.new((self.upper.cf * self.head.cf * CFrame.new(0, 0.14 + self.fx_lift, 0)).Position)
+		self.fx(self.fx_time)
+	end
+end
+
+-- Прицел от первого лица: своё тело не должно лезть в камеру, остаются руки и оружие
+function Stickman:first_person(on: boolean, no_right_arm: boolean?)
+	-- у лука тянущая рука проходит прямо перед глазом: в прицеле она не нужна
+	local hide = on and no_right_arm == true
+	for _, node in self.arms[2] do
+		node.visible = not hide
+	end
+	if self.bodiless == on then
+		return
+	end
+	self.bodiless = on
+	self.halo.visible = not on
+	self.head.visible = not on
+	self.chest.visible = not on
+	self.waist.visible = not on
+	for _, node in self.hips do
+		node.visible = not on
+	end
+	for _, leg in self.legs do
+		for _, node in leg do
+			node.visible = not on
+		end
+	end
+end
+
+function Stickman:step_progress(): number
+	return ((self.phase - PI * 0.5) % PI) / PI
+end
+
+function Stickman:stance_side(): number
+	return if floor((self.phase - PI * 0.5) / PI) % 2 == 0 then -1 else 1
+end
+
+function Stickman:wall_point(side: number, gap: number): Vector3
+	return V(side * (gap - 0.06), self.upper.cf.Position.Y + SHOULDER_Y + 0.04, -0.08)
+end
+
+local function joint(a: Vector3, b: Vector3, first: number, second: number, pole: Vector3): Vector3
+	local span = b - a
+	local d = span.Magnitude
+	if d >= first + second then
+		return a + span * first / (first + second)
+	end
+	local dir = span / d
+	local along = (first * first - second * second + d * d) / (2 * d)
+	local out = math.sqrt(max(first * first - along * along, 0))
+	return a + dir * along + normalized(pole - dir * pole:Dot(dir)) * out
+end
+
+-- Растягивает брусок между двумя точками
+local function stick(node, a: Vector3, b: Vector3)
+	local z = a - b
+	local length = z.Magnitude
+	if length < 0.001 then
+		return
+	end
+	z /= length
+	local x
+	if z.Y > -0.999 then
+		local cross = UP:Cross(z)
+		if cross.Magnitude < 1e-6 then
+			x = RIGHT
+		else
+			x = axis(cross.Unit, math.acos(clamp(UP:Dot(z), -1, 1))):VectorToWorldSpace(RIGHT)
+		end
+	else
+		x = RIGHT
+	end
+	local y = z:Cross(x)
+	node.cf = CFrame.fromMatrix((a + b) / 2, x, y, z)
+	node.size = V(node.size.X, node.size.Y, length + 0.04)
+end
+
+-- Выстрел толкает тело: чем мощнее ствол, тем сильнее
+function Stickman:shot(power: number)
+	self.recoil_speed += power * 14
+end
+
+-- Ткань догоняет движение пружиной с лёгким захлёстом: без настоящей симуляции, но живо
+function Stickman:sway(delta: number, velocity: Vector3, air: number, slide: number)
+	local m = self.motion
+	local ahead = clamp(-velocity.Z / 9, -0.15, 1.1)
+	-- в подкате и при взгляде вверх спина уходит назад, и плащ надо отвести от тела
+	-- на бегу корпус и так наклонён вперёд, поэтому сама ткань отлетает немного
+	local lift = ahead * 0.34 + air * 0.3 + slide * 0.75 + max(self.aim_pitch, 0) * Stickman.TORSO_PITCH
+	local side = clamp(-velocity.X / 9, -1, 1) * 0.4
+	local step = min(delta, 1 / 30)
+	m.lift_v += ((lift - m.lift) * 60 - m.lift_v * 9) * step
+	m.lift += m.lift_v * step
+	m.sway_v += ((side - m.sway) * 45 - m.sway_v * 7) * step
+	m.sway += m.sway_v * step
+	local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+	m.speed += (min(speed, 14) - m.speed) * (1 - math.exp(-8 * delta))
+	m.air = air
+	m.slide = slide
+	-- в бою крылья сложены (в прыжке чуть приоткрываются), в меню раскрыты
+	local open = if self.compact then air * 0.14 else 1
+	m.spread += (open - m.spread) * (1 - math.exp(-6 * delta))
+	-- крылья машут чаще на бегу и в воздухе, без скачков фазы
+	m.extra += delta * (m.speed * 0.22 + air * 3)
+end
+
+function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number, slide: number?, air: number?,
+	tuck: number?, land: number?, crouch: number?, wall: number?, wall_side: number?, wall_gap: number?)
+	local sl, ar, tk, ld, cr, wl = slide or 0, air or 0, tuck or 0, land or 0, crouch or 0, wall or 0
+	local ws, gap = wall_side or -1, wall_gap or 0.45
+	local flat = V(local_velocity.X, 0, local_velocity.Z)
+	local speed = flat.Magnitude
+	local sprint = speed > self.sprint_from
+	local want = 0
+	if speed > 0.5 and ar < 0.5 then
+		want = if sprint then SPRINT_STRIDE elseif cr > 0.5 then RUN_STRIDE * 0.6 else RUN_STRIDE
+		if self.stride < 0.05 then
+			self.phase = PI * 0.5 - 0.7
+		end
+		local before = floor((self.phase - PI * 0.5) / PI)
+		self.phase += delta * (if sprint then SPRINT_CADENCE else speed * RUN_CADENCE)
+		if sl < 0.5 and floor((self.phase - PI * 0.5) / PI) ~= before and self.on_step then
+			self.on_step(sprint)
+		end
+	end
+	self.stride = move_toward(self.stride, want, delta * 4)
+	-- насколько это спринт: плечи разворачиваются по ходу и корпус уходит вперёд
+	self.run_k = move_toward(self.run_k, if sprint and sl < 0.5 and wl < 0.5 then 1 else 0, delta * 6)
+	local run = smoothstep(0, 1, self.run_k)
+	local dir = if speed > 0.5 then flat.Unit else self.last_dir
+	self.last_dir = dir
+
+	-- отдача в теле пружинит: корпус откидывает назад и он возвращается
+	local step_time = min(delta, 1 / 30)
+	self.recoil_speed += (-220 * self.recoil - 22 * self.recoil_speed) * step_time
+	self.recoil = clamp(self.recoil + self.recoil_speed * step_time, -0.5, 1.5)
+	local jolt = self.recoil
+
+	local amount = self.stride / RUN_STRIDE
+	local u = self:step_progress()
+	local stance = self:stance_side()
+	local dip = sin(u * PI)
+	local sway = stance * HIP_SWAY * dip * amount
+
+	self.exertion = clamp(self.exertion + delta * (if sprint then 0.35 else -0.12), 0, 1)
+	self.breath = (self.breath + delta * TAU * lerp(0.36, 0.8, self.exertion)) % TAU
+	self.idle_time += delta
+	local calm = if self.idle_stance then (1 - clamp(self.stride / 0.2, 0, 1)) * (1 - ar) * (1 - sl) else 0
+	self.calm = calm
+	local inhale = sin(self.breath) * (1 + self.exertion * 0.8)
+	local shift = (sin(self.idle_time * 0.85) * 0.65 + sin(self.idle_time * 0.31) * 0.35) * calm
+
+	-- с оружием на ходу чуть присаживаемся, как в старом Fortnite
+	local hip_y = GROUND + LEG - amount * (0.05 + BOUNCE * 0.85 * dip)
+	hip_y = lerp(hip_y, GROUND + LEG, ar) - ld - calm * 0.035 + inhale * 0.007
+	local bend = smoothstep(0, 1, cr) * (1 - sl)
+	hip_y = lerp(hip_y, GROUND + CROUCH_HIP - dip * 0.02 * amount - ld * 0.3 + inhale * 0.007, bend)
+	hip_y = lerp(hip_y, GROUND + LEG - 0.14, wl)
+	sway += ws * 0.05 * wl
+	sway += shift * 0.055
+
+	local tilt_axis = UP:Cross(-dir)
+	tilt_axis = if tilt_axis.Magnitude > 1e-6 then tilt_axis.Unit else RIGHT
+	local lean_angle = lerp(RUN_LEAN, SPRINT_LEAN, run) * min(amount, 1)
+	if dir.Z > 0.5 then
+		lean_angle *= 0.3
+	end
+	lean_angle = lerp(lean_angle, 0, sl)
+	local roll_step = stance * 0.03 * dip * amount
+	local upper_pos = V(sway, lerp(hip_y, GROUND + SLIDE_HIP, sl), 0.1 * bend)
+	-- корпус вперёд: немного стоя и заметно на бегу, в какую сторону ни идти
+	local ready = lerp(READY_LEAN, RUN_READY_LEAN, min(amount, 1)) * (1 - sl) * (1 - bend) * (1 - wl)
+	ready *= 1 - 0.7 * run
+	self.tilt = rotX(-CROUCH_LEAN * bend - ready) * axis(tilt_axis, SLIDE_TILT * sl - lean_angle)
+	upper_pos += V(0, -0.022 * max(jolt, 0), 0.05 * jolt * (1 - sl))
+	self.upper.cf = CFrame.new(upper_pos) * self.tilt * rotY((self.torso_turn + self.aim_turn) * (1 - run) + shift * 0.06)
+		* rotX(self.aim_pitch * Stickman.TORSO_PITCH + 0.15 * jolt) * rotY(-0.11 * jolt)
+		* rotZ(roll_step - shift * 0.045 - atan(lean_x / LEAN_PIVOT) + ws * 0.2 * wl) * rotX(inhale * 0.02 * calm)
+
+	self.look_left -= delta
+	if self.look_left <= 0 then
+		self.look_left = Mathx.randf_range(1.5, 3.5)
+		self.look_goal = Mathx.pick({ 0, 0, Mathx.randf_range(0.35, 0.65), -Mathx.randf_range(0.35, 0.65) })
+	end
+	self.look = lerp(self.look, self.look_goal * calm, 1 - math.exp(-5 * delta))
+	self.head.cf = CFrame.new(0, 0.525, 0)
+		* rotX(CROUCH_LEAN * 0.9 * bend + ready * 0.85 + self.aim_pitch * HEAD_PITCH) * rotY(self.look - self.torso_turn * 0.8)
+		* axis(tilt_axis, lean_angle * 0.8 - SLIDE_TILT * sl * 0.7) * rotX(-inhale * 0.035 * calm + 0.09 * jolt)
+	self.chest.scale = WIDE * V(1 + 0.028 * inhale, 1 + 0.016 * inhale, 1 + 0.07 * inhale)
+	-- на бегу плечи смотрят прямо вперёд и лишь чуть играют в такт шагам
+	local twist = sin(self.phase) * TWIST * amount * (1 - 0.45 * run)
+	-- бежишь с пистолетом в одной руке: плечи прямо, без винтовочного разворота
+	self.chest_turn = lerp(self.chest_turn, self.chest_goal, 1 - math.exp(-12 * delta))
+	local turn = self.chest_turn * (1 - run) * (1 - self.carry)
+	self.chest.cf = CFrame.new(0, inhale * 0.011, 0) * rotY(turn + twist)
+	self.waist.cf = rotY(turn * 0.5 + twist * 0.4)
+
+	for i = 1, 2 do
+		local side = if i == 1 then -1 else 1
+		local step = self.phase + (if i == 1 then 0 else PI)
+		local hip = V(0.112 * side + sway, hip_y, 0.1 * bend)
+		local lift = max(cos(step), 0) * (if sprint then 0.34 else lerp(0.2, 0.14, bend)) * amount
+		local stance_z = (if i == 1 then -0.1 else 0.08) * calm
+		local moving = clamp(self.stride / 0.2, 0, 1)
+		local kneel = lerp(if i == 1 then -0.22 else 0.3, if i == 1 then -0.06 else 0.1, moving)
+		stance_z = lerp(stance_z, kneel, bend)
+		local spread = lerp(0.135 + 0.04 * calm, 0.185, bend)
+		-- задняя нога уходит назад дальше, чем передняя вперёд, и после толчка вскидывает пятку
+		local ahead = max(-dir.Z, 0)
+		local swing = sin(step)
+		local along = swing * self.stride
+		if swing < 0 then
+			along *= 1 + 0.32 * ahead
+		end
+		along -= 0.07 * amount * ahead * (1 - cr)
+		local heel = max(-swing, 0) * smoothstep(-0.45, 0.35, cos(step)) * min(amount, 1.3) * ahead * (1 - cr)
+		lift += heel * 0.14
+		local foot = V(spread * side, GROUND + lift, stance_z) + dir * along
+		local toe = sin(step) * 0.35 * amount * -dir.Z - heel * 0.65
+		if ar > 0 then
+			local fwd = if i == 1 then -0.24 else 0.2
+			local in_air = hip + V(0.02 * side, -0.86, fwd)
+			in_air = in_air:Lerp(hip + V(0.04 * side, -0.55, fwd * 0.5), tk)
+			foot = foot:Lerp(in_air, ar)
+			toe = lerp(toe, -0.4, ar)
+		end
+		if wl > 0 then
+			local near = side == ws
+			local on_wall = if near then V(ws * (gap - 0.12), GROUND + 0.46, -0.16) else V(ws * 0.16, GROUND + 0.16, 0.34)
+			foot = foot:Lerp(on_wall, wl)
+			toe = lerp(toe, if near then -0.25 else -0.8, wl)
+		end
+		local knee = joint(hip, foot, THIGH, SHIN, FORWARD)
+		if sl > 0 then
+			local across = dir:Cross(UP) * 0.11 * side
+			local low = V(0, GROUND + SLIDE_HIP, 0) + across
+			local slide_knee = low + dir * 0.5 + V(0, -0.04, 0)
+			local slide_foot = low + dir * 1.0 + V(0, -0.24, 0)
+			if i == 1 then
+				slide_knee = low + dir * 0.38 + across + V(0, 0.24, 0)
+				slide_foot = low + dir * 0.42 + across * 2 + V(0, -0.24, 0)
+			end
+			hip = hip:Lerp(low, sl)
+			knee = knee:Lerp(slide_knee, sl)
+			foot = foot:Lerp(slide_foot, sl)
+			toe = lerp(toe, 0, sl)
+		end
+		local leg = self.legs[i]
+		stick(leg[1], hip, knee)
+		stick(leg[2], knee, foot + V(0, 0.1, 0))
+		local boot = rotX(toe)
+		leg[3].cf = CFrame.new(foot + V(0, 0.085, 0) + boot:VectorToWorldSpace(V(0, 0, -0.05))) * boot
+		leg[4].cf = CFrame.new(foot + V(0, 0.018, 0) + boot:VectorToWorldSpace(V(0, 0, -0.052))) * boot
+	end
+	for _, band in self.bands do
+		local size = band.node.size
+		local length = band.limb.size.Z * band.k
+		if math.abs(size.Z - length) > 0.002 then
+			band.node.size = V(size.X, size.Y, length)
+		end
+	end
+	self:sway(delta, local_velocity, ar, sl)
+	self:animate_fx(delta)
+end
+
+-- Нога по точкам в координатах корня: для катсцены, где поза не походка
+function Stickman:pose_leg(i: number, hip: Vector3, foot: Vector3, knee: Vector3?, toe: number?)
+	local leg = self.legs[i]
+	local at = knee or joint(hip, foot, THIGH, SHIN, FORWARD)
+	stick(leg[1], hip, at)
+	stick(leg[2], at, foot + V(0, 0.1, 0))
+	local boot = rotX(toe or 0)
+	leg[3].cf = CFrame.new(foot + V(0, 0.085, 0) + boot:VectorToWorldSpace(V(0, 0, -0.05))) * boot
+	leg[4].cf = CFrame.new(foot + V(0, 0.018, 0) + boot:VectorToWorldSpace(V(0, 0, -0.052))) * boot
+end
+
+-- 1 = левая рука, 2 = правая. hand в координатах upper. bend: куда смотрит локоть
+function Stickman:reach_arm(i: number, hand: Vector3, bend: Vector3?)
+	local side = if i == 1 then -1 else 1
+	local chest = self.chest
+	local scale = chest.scale or Vector3.one
+	local shoulder = chest.cf:PointToWorldSpace(V(SHOULDER_X * side, SHOULDER_Y, 0) * scale)
+	local pole = if i == 1 then V(-0.28, -0.65, 0.12) else V(0.14, -0.96, 0.09)
+	-- на бегу локти в стороны
+	pole = pole:Lerp(V(0.75 * side, -0.55, 0.3), smoothstep(0, 1, self.run_k))
+	-- свободный бег с пистолетом: локти назад, как у бегуна
+	pole = pole:Lerp(V(0.2 * side, -0.25, 1), self.carry)
+	if self.poles then
+		pole = self.poles[i]
+	end
+	pole = bend or pole
+	local elbow = joint(shoulder, hand, UPPER_ARM, FOREARM, pole)
+	local arm = self.arms[i]
+	stick(arm[1], shoulder, elbow)
+	local back = normalized(elbow - hand)
+	stick(arm[2], elbow, hand + back * 0.072)
+	stick(arm[3], hand + back * 0.072, hand + back * 0.085)
+end
+
+function Stickman:hold(gun, left_hand: Vector3, right_hand: Vector3)
+	self:reach_arm(1, gun.cf:PointToWorldSpace(left_hand))
+	self:reach_arm(2, gun.cf:PointToWorldSpace(right_hand))
+end
+
+-- Все блоки с зоной попадания: по ним строятся хитбоксы
+function Stickman:hit_parts(root: CFrame)
+	local list = {}
+	local head = {}
+	local function mark(node)
+		head[node] = true
+		for _, child in node.children do
+			mark(child)
+		end
+	end
+	mark(self.head)
+	local limbs = {}
+	for _, leg in self.legs do
+		for _, node in leg do
+			limbs[node] = true
+		end
+	end
+	local skip = {}
+	local function exclude(node)
+		skip[node] = true
+		for _, child in node.children do
+			exclude(child)
+		end
+	end
+	for _, node in self.upper.children do
+		if node.nohit then
+			exclude(node)
+		end
+	end
+	-- волосы считаются всегда: под шляпой голова простреливается так же, как без неё
+	local hair = {}
+	for _, group in { self.hair_top, self.hair_rest } do
+		for _, node in group do
+			hair[node] = true
+		end
+	end
+	self.root:walk(root, Vector3.one, true, function(node, cf, scale, visible)
+		local size = node.size * scale
+		-- наряд и эффекты не в счёт: что ни надень, попасть одинаково легко
+		if node.cosmetic or node.role == "fx" or skip[node] or not (visible or hair[node]) then
+			return
+		end
+		if min(size.X, size.Y, size.Z) >= 0.02 then
+			table.insert(list, { cf = cf, size = size, zone = if head[node] then "head" elseif limbs[node] then "limb" else "body" })
+		end
+	end)
+	return list
+end
+
+return Stickman

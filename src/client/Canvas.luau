@@ -1,0 +1,202 @@
+-- Рисование на экране «как draw_* в Godot»: каждый кадр заново, из запаса рамок
+local Canvas = {}
+Canvas.__index = Canvas
+
+local FONT = Enum.Font.SourceSansSemibold
+
+-- размер интерфейса: меню и всё, что поверх игры (прицел не трогаем, его настраивают сами)
+Canvas.UI = 0.86
+
+-- centered: начало координат в центре экрана (для прицела, чтобы он не плавал на пиксель)
+function Canvas.new(gui: ScreenGui, centered: boolean?)
+	local root = Instance.new("Frame")
+	root.BackgroundTransparency = 1
+	root.Size = UDim2.fromOffset(1152, 648)
+	if centered then
+		root.Position = UDim2.fromScale(0.5, 0.5)
+		root.Size = UDim2.fromOffset(0, 0)
+		root.ZIndex = 2
+	end
+	root.Parent = gui
+	local scale = Instance.new("UIScale")
+	scale.Parent = root
+	return setmetatable({ root = root, centered = centered, scale = scale, k = 1, w = 1152, h = 648, z = 0, pools = {}, used = {} }, Canvas)
+end
+
+function Canvas:begin(viewport: Vector2)
+	local k = math.max(math.min(viewport.X / 1152, viewport.Y / 648), 0.2)
+	if not self.centered then
+		k *= Canvas.UI
+	end
+	self.k = k
+	self.w, self.h = viewport.X / k, viewport.Y / k
+	self.scale.Scale = k
+	if not self.centered then
+		self.root.Size = UDim2.fromOffset(self.w, self.h)
+	end
+	self.z = 0
+	table.clear(self.used)
+end
+
+local function set(item, property: string, value)
+	if item.cache[property] ~= value then
+		item.cache[property] = value
+		item.object[property] = value
+	end
+end
+
+function Canvas:take(kind: string)
+	local pool = self.pools[kind]
+	if not pool then
+		pool = {}
+		self.pools[kind] = pool
+	end
+	local index = (self.used[kind] or 0) + 1
+	self.used[kind] = index
+	local item = pool[index]
+	if not item then
+		local object
+		if kind == "text" then
+			object = Instance.new("TextLabel")
+			object.BackgroundTransparency = 1
+			object.Font = FONT
+			local stroke = Instance.new("UIStroke")
+			stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual
+			stroke.Color = Color3.new(0, 0, 0)
+			stroke.Parent = object
+			item = { object = object, cache = {}, stroke = { object = stroke, cache = {} } }
+		else
+			object = Instance.new("Frame")
+			object.BorderSizePixel = 0
+			item = { object = object, cache = {} }
+			if kind == "round" then
+				local corner = Instance.new("UICorner")
+				corner.CornerRadius = UDim.new(1, 0)
+				corner.Parent = object
+			elseif kind == "fade" then
+				local gradient = Instance.new("UIGradient")
+				gradient.Transparency = NumberSequence.new(0, 1)
+				gradient.Parent = object
+				item.gradient = { object = gradient, cache = {} }
+			end
+		end
+		object.Parent = self.root
+		pool[index] = item
+	end
+	self.z += 1
+	set(item, "ZIndex", self.z)
+	set(item, "Visible", true)
+	return item
+end
+
+function Canvas:finish()
+	for kind, pool in self.pools do
+		for i = (self.used[kind] or 0) + 1, #pool do
+			set(pool[i], "Visible", false)
+		end
+	end
+end
+
+function Canvas:rect(x: number, y: number, w: number, h: number, color: Color3, alpha: number?, kind: string?)
+	local item = self:take(kind or "rect")
+	set(item, "Position", UDim2.fromOffset(x, y))
+	set(item, "Size", UDim2.fromOffset(w, h))
+	set(item, "Rotation", 0)
+	set(item, "AnchorPoint", Vector2.zero)
+	set(item, "BackgroundColor3", color)
+	set(item, "BackgroundTransparency", 1 - (alpha or 1))
+	return item
+end
+
+function Canvas:frame(x: number, y: number, w: number, h: number, color: Color3, alpha: number?, width: number)
+	local half = width / 2
+	self:rect(x - half, y - half, w + width, width, color, alpha)
+	self:rect(x - half, y + h - half, w + width, width, color, alpha)
+	self:rect(x - half, y + half, width, h - width, color, alpha)
+	self:rect(x + w - half, y + half, width, h - width, color, alpha)
+end
+
+function Canvas:line(x1: number, y1: number, x2: number, y2: number, color: Color3, alpha: number?, width: number)
+	local dx, dy = x2 - x1, y2 - y1
+	local length = math.sqrt(dx * dx + dy * dy)
+	local item = self:take("rect")
+	set(item, "AnchorPoint", Vector2.new(0.5, 0.5))
+	set(item, "Position", UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2))
+	set(item, "Size", UDim2.fromOffset(length, width))
+	set(item, "Rotation", math.deg(math.atan2(dy, dx)))
+	set(item, "BackgroundColor3", color)
+	set(item, "BackgroundTransparency", 1 - (alpha or 1))
+end
+
+function Canvas:circle(x: number, y: number, r: number, color: Color3, alpha: number?)
+	local item = self:take("round")
+	set(item, "Position", UDim2.fromOffset(x - r, y - r))
+	set(item, "Size", UDim2.fromOffset(r * 2, r * 2))
+	set(item, "BackgroundColor3", color)
+	set(item, "BackgroundTransparency", 1 - (alpha or 1))
+end
+
+function Canvas:arc(x: number, y: number, r: number, from: number, to: number, steps: number, color: Color3, alpha: number?, width: number)
+	local count = math.max(2, math.ceil(steps * math.min(math.abs(to - from) / (math.pi * 2) * 1.5, 1)))
+	local px, py = x + math.cos(from) * r, y + math.sin(from) * r
+	for i = 1, count do
+		local a = from + (to - from) * i / count
+		local nx, ny = x + math.cos(a) * r, y + math.sin(a) * r
+		local ox, oy = (nx - px) * 0.08, (ny - py) * 0.08
+		self:line(px - ox, py - oy, nx + ox, ny + oy, color, alpha, width)
+		px, py = nx, ny
+	end
+end
+
+-- y это базовая линия строки, как в Godot
+function Canvas:text(x: number, y: number, text: string, size: number, color: Color3, alpha: number?, align: string?, width: number?, outline: number?)
+	local item = self:take("text")
+	local box = width or 600
+	local side = Enum.TextXAlignment.Left
+	if align == "center" then
+		side = Enum.TextXAlignment.Center
+		if not width then
+			x -= box / 2
+		end
+	elseif align == "right" then
+		-- x это правый край строки
+		side = Enum.TextXAlignment.Right
+		x -= box
+	end
+	set(item, "Position", UDim2.fromOffset(x, y - size * 1.02))
+	set(item, "Size", UDim2.fromOffset(box, size * 1.36))
+	set(item, "Text", text)
+	set(item, "TextSize", size * 1.2)
+	set(item, "TextColor3", color)
+	set(item, "TextTransparency", 1 - (alpha or 1))
+	set(item, "TextXAlignment", side)
+	set(item.stroke, "Thickness", (outline or 0) * 0.35 * self.k)
+	set(item.stroke, "Transparency", 1 - (alpha or 1) * 0.75)
+	set(item.stroke, "Enabled", (outline or 0) > 0)
+end
+
+-- Полоса от края, тающая внутрь. side: "top", "bottom", "left", "right"
+function Canvas:edge(side: string, depth: number, color: Color3, alpha: number)
+	local w, h = self.w, self.h
+	local item
+	if side == "top" then
+		item = self:rect(0, 0, w, depth, color, 1, "fade")
+		set(item.gradient, "Rotation", 90)
+	elseif side == "bottom" then
+		item = self:rect(0, h - depth, w, depth, color, 1, "fade")
+		set(item.gradient, "Rotation", 270)
+	elseif side == "left" then
+		item = self:rect(0, 0, depth, h, color, 1, "fade")
+		set(item.gradient, "Rotation", 0)
+	else
+		item = self:rect(w - depth, 0, depth, h, color, 1, "fade")
+		set(item.gradient, "Rotation", 180)
+	end
+	local key = math.floor(alpha * 50 + 0.5) / 50
+	if item.alpha ~= key then
+		item.alpha = key
+		item.gradient.object.Transparency = NumberSequence.new(1 - key, 1)
+	end
+end
+
+return Canvas

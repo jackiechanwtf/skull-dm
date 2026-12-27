@@ -1,0 +1,8 @@
+# rojo.exe downloaded by setup.bat
+/tools/
+# Studio and system files
+*.rbxl.lock
+*.rbxlx.lock
+/sourcemap.json
+Thumbs.db
+.DS_Store

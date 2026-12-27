@@ -1,0 +1,273 @@
+-- Картинки в карточках гардероба: маленькие 3D-модели в ViewportFrame.
+-- Каждая строится один раз и потом переезжает из карточки в карточку
+local Mathx = require(script.Parent.Mathx)
+local Node = require(script.Parent.Node)
+local Stickman = require(script.Parent.Stickman)
+local Wardrobe = require(script.Parent.Wardrobe)
+local Skins = require(script.Parent.Skins)
+local Armory = require(script.Parent.Armory)
+
+local V = Vector3.new
+local C = Color3.new
+local abs, max, rad, sin, cos, tan = math.abs, math.max, math.rad, math.sin, math.cos, math.tan
+
+local FOV = 24
+-- на чём показывают одну вещь: всё остальное самое простое
+local BASE = { head = "hair", face = "bare", top = "suit", back = "none", hands = "bare", legs = "suit",
+	shoes = "brown", effect = "none" }
+-- откуда смотрим: угол вокруг персонажа (0 это прямо в лицо) и насколько сверху
+local ANGLE = {
+	set = { 22, 0.08 }, head = { 30, 0.12 }, face = { 16, 0.04 }, top = { 24, 0.1 }, back = { 205, 0.12 },
+	hands = { 45, 0.2 }, legs = { 26, 0.12 }, shoes = { 40, 0.5 }, effect = { 18, 0.1 }, gun = { 90, 0.06 },
+}
+
+local function make(class: string, parent: Instance?, props)
+	local object = Instance.new(class)
+	for key, value in props do
+		object[key] = value
+	end
+	object.Parent = parent
+	return object
+end
+
+local function mark(set, node)
+	set[node] = true
+	for _, child in node.children do
+		mark(set, child)
+	end
+end
+
+-- Персонаж по стойке смирно, в одном наряде
+local function mannequin(outfit)
+	local model = Stickman.new()
+	local look = Wardrobe.compose(outfit)
+	model:wear(look)
+	local skin = look.gloves or look.skin or Stickman.SKIN
+	local hands = {}
+	model:animate(0, Vector3.zero, 0)
+	for i, side in { -1, 1 } do
+		local at = V(0.31 * side, -0.09, -0.02)
+		model:reach_arm(i, at)
+		hands[i] = Node.box(model.upper, V(0.095, 0.135, 0.09), at + V(0, 0.006, 0), skin, "cloth")
+	end
+	model:animate(0, Vector3.zero, 0) -- накладки на руках тянутся за руками
+	model:animate_fx(1.3)
+	return model, hands
+end
+
+-- какие части модели в кадре и по каким его строить
+local function regions(model, hands)
+	local head, halo, legs, boots, shins, arm = {}, {}, {}, {}, {}, {}
+	mark(head, model.head)
+	mark(halo, model.halo)
+	for _, leg in model.legs do
+		for i, node in leg do
+			mark(legs, node)
+			if i >= 3 then
+				mark(boots, node)
+			end
+			if i >= 2 then
+				mark(shins, node)
+			end
+		end
+	end
+	mark(arm, model.arms[2][2])
+	mark(arm, model.arms[2][3])
+	mark(arm, hands[2])
+	local hips = {}
+	for _, node in model.hips do
+		mark(hips, node)
+	end
+	local function torso(node)
+		return not (head[node] or halo[node] or legs[node])
+	end
+	return {
+		set = function() return true, true end,
+		head = function(node) return head[node] or node.from == "head", true end,
+		face = function(node) return head[node] == true, true end,
+		top = function(node) return torso(node), true end,
+		back = function(node) return torso(node) or node.from == "back", true end,
+		hands = function(node) return arm[node] == true, true end,
+		legs = function(node) return legs[node] or hips[node], true end,
+		shoes = function(node) return shins[node] == true, boots[node] == true end,
+		effect = function(node) return head[node] or halo[node], true end,
+	}
+end
+
+-- Блоки модели: где стоят в метрах, какие из них задают кадр
+local function collect(root, keep)
+	local list = {}
+	root:walk(CFrame.identity, Vector3.one, true, function(node, cf, scale, visible)
+		if not visible or (node.alpha or 0) >= 0.95 then
+			return
+		end
+		local shown, framing = true, true
+		if keep then
+			shown, framing = keep(node)
+		end
+		if shown then
+			table.insert(list, { cf = cf, size = node.size * scale, color = node.color,
+				material = node.material, alpha = node.alpha or 0, framing = framing })
+		end
+	end)
+	return list
+end
+
+-- Ставит камеру так, чтобы всё нужное поместилось в кадр
+local function aim(list, aspect: number, yaw: number, lift: number): CFrame
+	local back = V(sin(rad(yaw)), lift, -cos(rad(yaw))).Unit
+	local right = V(0, 1, 0):Cross(back).Unit
+	local up = back:Cross(right)
+	local points = {}
+	local low, high = V(1e9, 1e9, 1e9), V(-1e9, -1e9, -1e9)
+	for _, part in list do
+		if not part.framing then
+			continue
+		end
+		local x, y, z = part.cf.XVector * part.size.X / 2, part.cf.YVector * part.size.Y / 2, part.cf.ZVector * part.size.Z / 2
+		for _, sx in { -1, 1 } do
+			for _, sy in { -1, 1 } do
+				for _, sz in { -1, 1 } do
+					local corner = part.cf.Position + x * sx + y * sy + z * sz
+					local seen = V(corner:Dot(right), corner:Dot(up), corner:Dot(back))
+					low, high = low:Min(seen), high:Max(seen)
+					table.insert(points, seen)
+				end
+			end
+		end
+	end
+	local middle = (low + high) / 2
+	local tall = tan(rad(FOV / 2))
+	local distance = 0.3
+	for _, seen in points do
+		local off = seen - middle
+		distance = max(distance, off.Z + abs(off.X) / (tall * aspect), off.Z + abs(off.Y) / tall)
+	end
+	distance *= 1.1
+	local center = right * middle.X + up * middle.Y + back * middle.Z
+	return CFrame.fromMatrix(center + back * distance, right, up, back)
+end
+
+local function viewport(list, aspect: number, angle)
+	local view = make("ViewportFrame", nil, {
+		BorderSizePixel = 0, BackgroundTransparency = 0,
+		Ambient = C(0.62, 0.62, 0.68), LightColor = C(1.0, 0.96, 0.9), LightDirection = V(0.45, -0.8, 0.65),
+	})
+	make("UICorner", view, { CornerRadius = UDim.new(0, 4) })
+	local world = make("WorldModel", view, {})
+	for _, part in list do
+		make("Part", world, {
+			Anchored = true, Size = part.size * Mathx.S, Color = part.color, Material = part.material,
+			Transparency = part.alpha, CFrame = Mathx.studs(part.cf),
+		})
+	end
+	local camera = make("Camera", view, { FieldOfView = FOV })
+	camera.CFrame = Mathx.studs(aim(list, aspect, angle[1], angle[2]))
+	view.CurrentCamera = camera
+	return view
+end
+
+local Previews = {}
+Previews.__index = Previews
+
+function Previews.new()
+	return setmetatable({ pool = {}, used = {} }, Previews)
+end
+
+-- Перед тем как экран уничтожат: забрать картинки, они пригодятся в новом
+function Previews:release()
+	for _, list in self.pool do
+		for _, view in list do
+			view.Parent = nil
+		end
+	end
+	table.clear(self.used)
+end
+
+function Previews:place(parent, key: string, x: number, y: number, w: number, h: number, color: Color3, build)
+	key = `{key}:{w}x{h}`
+	local list = self.pool[key]
+	if not list then
+		list = {}
+		self.pool[key] = list
+	end
+	local n = (self.used[key] or 0) + 1
+	self.used[key] = n
+	local view = list[n]
+	if not view then
+		view = build(w / h)
+		list[n] = view
+	end
+	view.Position = UDim2.fromOffset(x, y)
+	view.Size = UDim2.fromOffset(w, h)
+	view.BackgroundColor3 = color
+	view.Parent = parent
+	return view
+end
+
+-- любой наряд с любой стороны (yaw: 0 в лицо, 180 в спину)
+function Previews:outfit(parent, key: string, outfit, yaw: number, x, y, w, h, color: Color3)
+	return self:place(parent, `outfit/{key}/{yaw}`, x, y, w, h, color, function(aspect)
+		local model = mannequin(outfit)
+		return viewport(collect(model.root), aspect, { yaw, ANGLE.set[2] })
+	end)
+end
+
+-- весь набор в полный рост
+function Previews:set(parent, index: number, x, y, w, h, color: Color3)
+	return self:place(parent, `set{index}`, x, y, w, h, color, function(aspect)
+		local model = mannequin(Skins.outfit(index, {}))
+		return viewport(collect(model.root), aspect, ANGLE.set)
+	end)
+end
+
+-- картинка набора для ленты кейса: одна на набор, переезжает в видимую карточку
+function Previews:reel(parent, index: number, x, y, w, h, color: Color3)
+	local key = `reel{index}:{w}x{h}`
+	local list = self.pool[key]
+	if not list then
+		list = {}
+		self.pool[key] = list
+	end
+	local view = list[1]
+	if not view then
+		local model = mannequin(Skins.outfit(index, {}))
+		view = viewport(collect(model.root), w / h, ANGLE.set)
+		list[1] = view
+	end
+	view.Position = UDim2.fromOffset(x, y)
+	view.Size = UDim2.fromOffset(w, h)
+	view.BackgroundColor3 = color
+	view.Parent = parent
+	return view
+end
+
+-- одна вещь крупно
+function Previews:item(parent, slot: string, id: string, x, y, w, h, color: Color3)
+	return self:place(parent, `{slot}/{id}`, x, y, w, h, color, function(aspect)
+		local outfit = table.clone(BASE)
+		outfit[slot] = id
+		local model, hands = mannequin(outfit)
+		return viewport(collect(model.root, regions(model, hands)[slot]), aspect, ANGLE[slot])
+	end)
+end
+
+-- аньюжка: шапка вместе с эффектом
+function Previews:unusual(parent, hat: string, effect: string, x, y, w, h, color: Color3)
+	return self:place(parent, `unusual/{hat}/{effect}`, x, y, w, h, color, function(aspect)
+		local outfit = table.clone(BASE)
+		outfit.head, outfit.effect = hat, effect
+		local model, hands = mannequin(outfit)
+		return viewport(collect(model.root, regions(model, hands).effect), aspect, ANGLE.effect)
+	end)
+end
+
+-- ствол в раскраске, боком
+function Previews:gun(parent, kind: string, skin: number, x, y, w, h, color: Color3)
+	return self:place(parent, `gun/{kind}/{skin}`, x, y, w, h, color, function(aspect)
+		local root = Armory.model(kind, {}, skin)
+		return viewport(collect(root), aspect, ANGLE.gun)
+	end)
+end
+
+return Previews

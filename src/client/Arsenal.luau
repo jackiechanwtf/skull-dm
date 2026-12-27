@@ -1,0 +1,292 @@
+-- Всё оружие: цены, числа боя и подписи для меню. Читают и клиент, и сервер
+local Rules = require(script.Parent.Rules)
+
+local Arsenal = {}
+
+-- Группы для меню и стены в оружейной
+Arsenal.CATEGORIES = {
+	{ id = "rifles", title = "RIFLES", list = { "rifle", "ak", "burst", "sniper", "railgun" } },
+	{ id = "small", title = "SMG & PISTOL", list = { "smg", "vector", "revolver", "duals", "uzis" } },
+	{ id = "shotguns", title = "SHOTGUNS", list = { "shotgun", "doublebarrel", "autoshotgun" } },
+	{ id = "machine", title = "MACHINE GUNS", list = { "lmg", "minigun" } },
+	{ id = "heavy", title = "HEAVY", list = { "launcher", "rpg", "flamethrower" } },
+	{ id = "special", title = "SPECIAL", list = { "bow", "crossbow", "katana" } },
+}
+-- порядок в лодауте и магазине
+Arsenal.ORDER = {}
+for _, group in Arsenal.CATEGORIES do
+	for _, id in group.list do
+		table.insert(Arsenal.ORDER, id)
+	end
+end
+-- третья ячейка только под тяжёлое: патронов на одну жизнь в обрез
+Arsenal.HEAVY = { "launcher", "rpg", "flamethrower" }
+Arsenal.DEFAULT_LOADOUT = { "rifle", "shotgun", "launcher" }
+
+function Arsenal.is_heavy(id: string): boolean
+	return table.find(Arsenal.HEAVY, id) ~= nil
+end
+
+-- встанет ли оружие в эту ячейку
+function Arsenal.fits(slot: number, id: string): boolean
+	return (slot == 1 or slot == 2 or slot == 3) and Arsenal.valid(id) and Arsenal.is_heavy(id) == (slot == 3)
+end
+
+-- любой сохранённый набор к трём ячейкам: чужое для ячейки заменяется обычным
+function Arsenal.loadout(saved): { string }
+	local out = table.clone(Arsenal.DEFAULT_LOADOUT)
+	if type(saved) ~= "table" then
+		return out
+	end
+	-- раньше тяжёлое стояло в первых двух: переезжает в третью
+	for i = 1, 2 do
+		if Arsenal.valid(saved[i]) and Arsenal.is_heavy(saved[i]) then
+			out[3] = saved[i]
+		end
+	end
+	for slot = 1, 3 do
+		if Arsenal.fits(slot, saved[slot]) then
+			out[slot] = saved[slot]
+		end
+	end
+	if out[1] == out[2] then
+		out[2] = if out[1] == "shotgun" then "rifle" else "shotgun"
+	end
+	return out
+end
+
+function Arsenal.category(id: string): string
+	for _, group in Arsenal.CATEGORIES do
+		if table.find(group.list, id) then
+			return group.id
+		end
+	end
+	return "rifles"
+end
+
+-- full и half: до скольки метров полный урон и где он падает до floor. burst: запас выстрелов для сети.
+-- move и aim_move: во сколько раз с этим оружием медленнее бег (и бег в прицеле). hip: разброс от бедра,
+-- градусы. fov: приближение в прицеле. weight: сила вспышки, тряски и толчка камеры.
+-- fire: чем стреляет (bullet, pellets, beam, flame, projectile, melee). trigger: как нажимается курок
+-- (burst: очередь, spin: раскрутка, charge: накопить и само выстрелит, draw: натянуть и отпустить)
+Arsenal.GUNS = {
+	rifle = {
+		title = "Assault Rifle", price = 0, about = "Hard hitting and steady. Six hits drop anyone.",
+		damage = Rules.RIFLE_DAMAGE, delay = Rules.RIFLE_DELAY, mag = 30, mag_bonus = 15, reload = 1.6, auto = true,
+		kick = 1.0, full = 200, half = 200, floor = 1.0, burst = 6, equip = 0.35, ads = 0.22,
+		move = 1.0, aim_move = 0.82, hip = 4.2, fov = 50, weight = 1.0,
+		color = Color3.new(0.25, 0.55, 0.95),
+	},
+	ak = {
+		title = "AKM", price = 14, about = "Five hits kill. Kicks like a mule, hold it down.",
+		damage = 30, delay = 0.118, mag = 30, mag_bonus = 10, reload = 2.0, auto = true,
+		kick = 1.0, full = 200, half = 200, floor = 1.0, burst = 6, equip = 0.4, ads = 0.26,
+		move = 0.97, aim_move = 0.78, hip = 5.0, fov = 50, weight = 1.6,
+		color = Color3.new(1.0, 0.45, 0.15),
+	},
+	burst = {
+		title = "Burst Rifle", price = 14, about = "Three rounds per click. Two bursts kill.",
+		damage = 26, delay = 0.135, mag = 30, mag_bonus = 12, reload = 1.7, auto = false, trigger = "burst",
+		shots_per_burst = 3, burst_gap = 0.062, burst_pause = 0.28,
+		kick = 1.0, full = 200, half = 200, floor = 1.0, burst = 6, equip = 0.35, ads = 0.2,
+		move = 1.0, aim_move = 0.85, hip = 3.8, fov = 48, weight = 0.9,
+		color = Color3.new(0.2, 0.75, 0.95),
+	},
+	sniper = {
+		title = "Kar98k", price = 25, about = "Bolt action, iron sights. A headshot kills.",
+		damage = 95, delay = 1.15, mag = 5, mag_bonus = 1, reload = 2.7, auto = false,
+		kick = 1.0, recover = 0.8, full = 200, half = 200, floor = 1.0, burst = 1,
+		equip = 0.55, ads = 0.36, move = 0.95, aim_move = 0.65, hip = 7.0, fov = 42, weight = 2.8,
+		color = Color3.new(1.0, 0.7, 0.1),
+	},
+	railgun = {
+		title = "Railgun", price = 30, about = "One charged beam drops anyone. Then a long reload.",
+		damage = 320, delay = 1.0, mag = 1, mag_bonus = 0, reload = 3.2, auto = true, fire = "beam",
+		trigger = "charge", charge = 0.7, kick = 1.0, recover = 0.85, full = 200, half = 200, floor = 1.0, burst = 1,
+		equip = 0.6, ads = 0.3, move = 0.92, aim_move = 0.65, hip = 3.0, fov = 40, weight = 3.2,
+		color = Color3.new(0.3, 0.95, 1.0),
+	},
+	smg = {
+		title = "SMG", price = 8, about = "Light and fast. Shakes side to side.",
+		damage = 17, delay = 0.055, mag = 35, mag_bonus = 15, reload = 1.25, auto = true,
+		kick = 1.0, full = 12, half = 35, floor = 0.55, burst = 8, equip = 0.24, ads = 0.15,
+		move = 1.1, aim_move = 0.92, hip = 3.4, fov = 58, weight = 0.6,
+		color = Color3.new(0.3, 0.9, 0.35),
+	},
+	vector = {
+		title = "Vector", price = 16, about = "Thirty rounds, gone before you blink.",
+		damage = 13, delay = 0.042, mag = 30, mag_bonus = 10, reload = 1.35, auto = true,
+		kick = 1.0, full = 10, half = 30, floor = 0.5, burst = 10, equip = 0.24, ads = 0.14,
+		move = 1.11, aim_move = 0.93, hip = 3.0, fov = 58, weight = 0.45,
+		color = Color3.new(0.85, 0.3, 1.0),
+	},
+	revolver = {
+		title = "Desert Eagle", price = 10, about = "Hand cannon. One headshot drops anyone.",
+		damage = 75, delay = 0.4, mag = 7, mag_bonus = 2, reload = 1.75, auto = false,
+		kick = 1.0, recover = 0.75, full = 30, half = 70, floor = 0.65, burst = 2, equip = 0.28, ads = 0.22,
+		move = 1.03, aim_move = 0.88, hip = 3.8, fov = 52, weight = 3.0,
+		color = Color3.new(0.72, 0.38, 1.0),
+	},
+	duals = {
+		title = "Dual Pistols", price = 12, about = "One in each hand. Click as fast as you can.",
+		damage = 26, delay = 0.11, mag = 24, mag_bonus = 8, reload = 1.9, auto = false, akimbo = true,
+		kick = 1.0, full = 16, half = 45, floor = 0.55, burst = 4, equip = 0.3, ads = 0.18,
+		move = 1.1, aim_move = 0.92, hip = 2.6, fov = 60, weight = 1.1,
+		color = Color3.new(1.0, 0.85, 0.3),
+	},
+	uzis = {
+		title = "Dual Uzis", price = 18, about = "Twin streams of lead. Get close.",
+		damage = 11, delay = 0.034, mag = 64, mag_bonus = 20, reload = 2.3, auto = true, akimbo = true,
+		kick = 1.0, full = 8, half = 26, floor = 0.45, burst = 12, equip = 0.3, ads = 0.16,
+		move = 1.12, aim_move = 0.95, hip = 4.4, fov = 62, weight = 0.55,
+		color = Color3.new(1.0, 0.35, 0.6),
+	},
+	shotgun = {
+		title = "Pump Shotgun", price = 0, about = "Point blank and it is over.",
+		damage = Rules.SG_PELLET_DAMAGE, pellets = Rules.SG_PELLETS, delay = Rules.SG_DELAY, mag = 5, mag_bonus = 2,
+		reload = 3.0, auto = true, full = Rules.SG_FULL_RANGE, half = Rules.SG_HALF_RANGE, floor = 0.3, burst = 2,
+		fire = "pellets", pellet_spread = 4.2, pellet_spread_aim = 1.7, pellet_kick = 4.5, shells = true,
+		ads = 0.2, equip = 0.4, move = 0.97, aim_move = 0.85, hip = 0, fov = 50, weight = 2.1,
+		color = Color3.new(1.0, 0.65, 0.1),
+	},
+	doublebarrel = {
+		title = "Double Barrel", price = 16, about = "Two shells at once. Blasts you backwards.",
+		damage = 17, pellets = 10, delay = 0.22, mag = 2, mag_bonus = 0, reload = 1.6, auto = false, range_scale = 1.15,
+		full = Rules.SG_FULL_RANGE * 1.15, half = Rules.SG_HALF_RANGE * 1.15, floor = 0.3, burst = 2, kick = 1.0,
+		fire = "pellets", pellet_spread = 4.8, pellet_spread_aim = 2.2, pellet_kick = 6.5, shove = 7.0, boom_pitch = 0.82, boom_volume = -11,
+		ads = 0.2, equip = 0.38, move = 1.0, aim_move = 0.85, hip = 0, fov = 52, weight = 3.0,
+		color = Color3.new(0.95, 0.5, 0.2),
+	},
+	autoshotgun = {
+		title = "Auto Shotgun", price = 22, about = "Hold the trigger. Everything in front of you goes.",
+		damage = 10, pellets = 8, delay = 0.34, mag = 10, mag_bonus = 4, reload = 2.4, auto = true, range_scale = 0.9,
+		full = Rules.SG_FULL_RANGE * 0.9, half = Rules.SG_HALF_RANGE * 0.9, floor = 0.3, burst = 2, kick = 1.0,
+		fire = "pellets", pellet_spread = 4.6, pellet_spread_aim = 2.4, pellet_kick = 1.9, boom_pitch = 1.18, boom_volume = -15,
+		ads = 0.24, equip = 0.45, move = 0.94, aim_move = 0.8, hip = 0, fov = 52, weight = 1.7,
+		color = Color3.new(0.9, 0.25, 0.2),
+	},
+	lmg = {
+		title = "LMG", price = 18, about = "75 rounds. Heavy: kicks hard, then sways.",
+		damage = 22, delay = 0.085, mag = 75, mag_bonus = 25, reload = 3.6, auto = true,
+		kick = 1.0, full = 200, half = 200, floor = 1.0, burst = 6, equip = 0.65, ads = 0.42,
+		move = 0.86, aim_move = 0.55, hip = 5.5, fov = 52, weight = 1.35,
+		color = Color3.new(0.72, 0.38, 1.0),
+	},
+	minigun = {
+		title = "Minigun", price = 40, about = "Spin it up and nothing survives. Aim to raise its shield.",
+		damage = 11, delay = 0.033, mag = 200, mag_bonus = 60, reload = 5.0, auto = true, trigger = "spin", spin = 0.65,
+		kick = 1.0, full = 30, half = 70, floor = 0.55, burst = 14, equip = 0.8, ads = 0.35,
+		move = 0.74, aim_move = 0.7, hip = 3.2, fov = 56, weight = 0.8,
+		color = Color3.new(1.0, 0.25, 0.15),
+	},
+	rpg = {
+		title = "RPG-7", price = 35, about = "A direct hit kills. Three rockets a life, aim low or fly.",
+		damage = 175, direct = 260, delay = 0.6, mag = 1, mag_bonus = 0, total = 3, reload = 2.3, auto = false, fire = "projectile",
+		speed = 34, gravity = 0, radius = 4.2, life = 4.0, kick = 1.0, recover = 0.85, full = 200, half = 200, floor = 1.0,
+		burst = 1, equip = 0.6, ads = 0.3, move = 0.9, aim_move = 0.65, hip = 2.0, fov = 52, weight = 3.4,
+		color = Color3.new(0.55, 0.85, 0.3),
+	},
+	launcher = {
+		title = "Grenade Launcher", price = 28, about = "Six bouncing grenades a life.",
+		damage = 105, delay = 0.55, mag = 6, mag_bonus = 0, total = 6, reload = 3.0, auto = true, fire = "projectile",
+		speed = 23, gravity = 17, radius = 3.6, life = 1.7, bounce = true, kick = 1.0, recover = 0.8,
+		full = 200, half = 200, floor = 1.0, burst = 2, equip = 0.55, ads = 0.28, move = 0.92, aim_move = 0.7,
+		hip = 2.0, fov = 54, weight = 2.4,
+		color = Color3.new(0.4, 0.8, 0.45),
+	},
+	flamethrower = {
+		title = "Flamethrower", price = 24, about = "Three seconds of fire a life. No aim needed.",
+		damage = 15, delay = 0.075, mag = 40, mag_bonus = 0, total = 40, reload = 3.0, auto = true, fire = "flame", range = 9.0,
+		kick = 1.0, full = 6, half = 9, floor = 0.6, burst = 6, equip = 0.5, ads = 0.3, move = 0.95, aim_move = 0.9,
+		hip = 0, fov = 62, weight = 0.35,
+		color = Color3.new(1.0, 0.55, 0.1),
+	},
+	bow = {
+		title = "Bow", price = 12, about = "Hold to draw, release to loose. Full draw to the head kills.",
+		damage = 100, min_damage = 35, delay = 0.45, mag = 1, mag_bonus = 0, reload = 0.45, auto = true,
+		fire = "projectile", trigger = "draw", draw = 0.7, min_speed = 30, speed = 64, gravity = 15, life = 3.0,
+		kick = 1.0, full = 200, half = 200, floor = 1.0, burst = 2, equip = 0.3, ads = 0.2, move = 1.08,
+		aim_move = 0.8, hip = 0.8, fov = 54, weight = 0.8,
+		color = Color3.new(0.95, 0.75, 0.35),
+	},
+	crossbow = {
+		title = "Crossbow", price = 18, about = "Silent bolt. A headshot kills.",
+		damage = 90, delay = 0.5, mag = 1, mag_bonus = 1, reload = 1.45, auto = false, fire = "projectile",
+		speed = 66, gravity = 8, life = 3.0, kick = 1.0, recover = 0.8, full = 200, half = 200, floor = 1.0, burst = 1,
+		equip = 0.45, ads = 0.24, move = 1.0, aim_move = 0.75, hip = 1.5, fov = 46, weight = 1.3,
+		color = Color3.new(0.6, 0.9, 0.55),
+	},
+	katana = {
+		title = "Katana", price = 20, about = "Fast feet, two swings kill. Aim button to dash.",
+		damage = 80, delay = 0.42, mag = 1, mag_bonus = 0, reload = 0.1, auto = true, fire = "melee", range = 2.6,
+		kick = 1.0, full = 3, half = 3, floor = 1.0, burst = 2, equip = 0.25, ads = 0.2, move = 1.2, aim_move = 1.0,
+		hip = 0, fov = 75, weight = 1.4,
+		color = Color3.new(1.0, 0.2, 0.25),
+	},
+}
+
+-- Звук выстрела: какой (ключ в Sounds), громкость, разброс высоты и подмешанный бас дробовика
+Arsenal.VOICES = {
+	rifle = { sound = "rifle", -8, 0.93, 1.07 },
+	smg = { sound = "smg", -9, 0.94, 1.08 },
+	lmg = { sound = "lmg", -12, 0.93, 1.04 },
+	revolver = { sound = "deagle", -8, 0.96, 1.03 },
+	sniper = { sound = "kar", -9, 0.97, 1.02 },
+	ak = { sound = "ak", -8, 0.95, 1.05 },
+	burst = { sound = "burst", -9, 0.97, 1.05 },
+	vector = { sound = "vector", -10, 0.94, 1.08 },
+	duals = { sound = "pistol", -8, 0.95, 1.08 },
+	uzis = { sound = "uzi", -10, 0.92, 1.1 },
+	minigun = { sound = "minigun", -11, 0.94, 1.06 },
+	railgun = { sound = "rail", -6, 0.97, 1.03 },
+	flamethrower = { sound = "flame", -12, 0.9, 1.1 },
+	rpg = { sound = "rocket", -6, 0.96, 1.04 },
+	launcher = { sound = "thump", -7, 0.95, 1.05 },
+	bow = { sound = "bow", -7, 0.95, 1.08 },
+	crossbow = { sound = "crossbow", -7, 0.96, 1.06 },
+	katana = { sound = "swing", -8, 0.9, 1.12 },
+}
+
+-- Поток звука выстрела этого оружия. У винтовки прежний, у остальных свой
+function Arsenal.shot_sound(sounds, id: string)
+	local voice = Arsenal.VOICES[id]
+	if not voice or voice.sound == "rifle" then
+		return sounds.shot(0.22, 1.1, 120.0, 0.8, 24.0)
+	end
+	return sounds[voice.sound]()
+end
+
+function Arsenal.valid(id): boolean
+	return type(id) == "string" and Arsenal.GUNS[id] ~= nil
+end
+
+-- Насколько слабеет пуля с расстоянием
+function Arsenal.falloff(id: string, distance: number, spec): number
+	local gun = spec or Arsenal.GUNS[id]
+	if gun.fire == "pellets" then
+		return Rules.falloff(distance / ((gun.reach or 1) * (gun.range_scale or 1)))
+	end
+	if distance <= gun.full then
+		return 1
+	end
+	if distance >= gun.half then
+		return gun.floor
+	end
+	return 1 - (1 - gun.floor) * (distance - gun.full) / (gun.half - gun.full)
+end
+
+-- Полоски в меню: урон, темп, магазин, дальность (0..1)
+function Arsenal.stats(id: string, spec)
+	local gun = spec or Arsenal.GUNS[id]
+	local per_shot = gun.damage * (gun.pellets or 1)
+	return {
+		{ "Damage", math.clamp(per_shot / 170, 0.06, 1) },
+		{ "Fire rate", math.clamp(0.06 / gun.delay + 0.04, 0.06, 1) },
+		{ "Magazine", math.clamp(gun.mag / 115, 0.04, 1) },
+		{ "Range", math.clamp(if gun.fire == "pellets" then 0.12 else gun.half / 100 * (0.4 + 0.6 * gun.floor), 0.06, 1) },
+		{ "Aim speed", math.clamp(1 - (gun.ads - 0.1) / 0.5, 0.06, 1) },
+		{ "Mobility", math.clamp((gun.move - 0.8) / 0.32, 0.06, 1) },
+	}
+end
+
+return Arsenal

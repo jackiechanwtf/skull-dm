@@ -1,0 +1,954 @@
+-- Гардероб и кейс: наборы, их части по слотам, скины оружия и лента открытия кейса
+local Config = require(script.Parent.Config)
+local Input = require(script.Parent.Input)
+local Skins = require(script.Parent.Skins)
+local Wardrobe = require(script.Parent.Wardrobe)
+local Cases = require(script.Parent.Cases)
+local Audio = require(script.Parent.Audio)
+local Sounds = require(script.Parent.Sounds)
+
+local V = Vector3.new
+local C = Color3.new
+local floor, ceil, min, max, sin = math.floor, math.ceil, math.min, math.max, math.sin
+
+local ACCENT = C(1.0, 0.74, 0.16)
+local TEXT = C(0.94, 0.95, 0.97)
+local MUTED = C(0.64, 0.68, 0.76)
+local PANEL = C(0.055, 0.065, 0.095)
+local INK = C(0.08, 0.07, 0.05)
+local WHITE = C(1, 1, 1)
+local BLACK = C(0, 0, 0)
+local GOOD = C(0.5, 0.92, 0.55)
+local BAD = C(1.0, 0.45, 0.38)
+
+local TABS = { { "character", "SETS" }, { "outfit", "OUTFIT" }, { "weapon", "WEAPON" } }
+-- куда смотрит камера, когда выбирают вещь в слоте: высота от центра тела и расстояние
+local SLOT_VIEWS = {
+	head = { 0.74, 1.9 }, face = { 0.7, 1.5 }, top = { 0.33, 2.5 }, back = { 0.35, 3.1 }, hands = { 0.22, 2.4 },
+	legs = { -0.38, 2.8 }, shoes = { -0.66, 2.3 }, effect = { 0.86, 2.8 }, cases = { 0.25, 4.4 },
+}
+
+-- лента кейса: карточка, шаг, сколько карточек и на какой выпавшая
+local CARD_W, CARD_H, STEP = 112, 146, 118
+local REEL_COUNT, REEL_WIN = 44, 38
+local REEL_W = 680
+local SPIN = 4.2
+local CASE_PANEL = 760 -- правый край окна кейса, персонаж стоит правее
+-- что стоит на ленте, пока кейс не открывали
+local SHOWCASE = { "Demon", "Ninja", "Yeti", "Skull King", "Dino", "Seraph" }
+
+return function(Menu, kit)
+	local frame, corner, label, title, skull_icon, make = kit.frame, kit.corner, kit.label, kit.title, kit.skull_icon, kit.make
+
+	local function bold(node)
+		node.Font = Enum.Font.SourceSansBold
+		return node
+	end
+
+	local function stroke(node, color: Color3, thickness: number?, transparency: number?)
+		make("UIStroke", node, { Color = color, Thickness = thickness or 2, Transparency = transparency or 0 })
+	end
+
+	-- что своё ----------------------------------------------------------
+
+	function Menu:skin_owned(kind: string, index: number): boolean
+		return Skins.price(kind, index) == 0 or self.ctx.online.profile.skins[Skins.key(kind, index)] == true
+	end
+
+	function Menu:item_owned(slot: string, id: string): boolean
+		return Skins.owns_item(self.ctx.online.profile.skins, slot, id)
+	end
+
+	-- что сейчас в слоте: выбранное поверх набора или вещь самого набора
+	-- в настройках не должно остаться вещей, которых у игрока нет
+	function Menu:check_wear()
+		local clean = Skins.valid_wear(self.ctx.online.profile.skins, Config.values.skin, Skins.wear())
+		for _, slot in Wardrobe.SLOTS do
+			Config.values["wear_" .. slot.id] = clean[slot.id] or ""
+		end
+	end
+
+	-- название аньюжки: эффект и шапка
+	local function unusual_name(hat: string, effect: string): string
+		return `{Wardrobe.item("effect", effect).name} {Wardrobe.item("head", hat).name}`
+	end
+
+	local function set_items()
+		return Skins.CHARACTERS[Config.values.skin].items
+	end
+
+	-- что будет, если к надетому добавить вещь. Эффект приходит только со своей шапкой
+	local function try_on(wear, slot: string, id: string, effect: string?)
+		wear[slot] = id
+		if slot == "head" then
+			local set = set_items()
+			wear.effect = effect or (if id == set.head then set.effect else "none")
+		end
+		return wear
+	end
+
+	-- надета ли сейчас аньюжная шапка
+	function Menu:wears_unusual(hat: string, effect: string): boolean
+		local worn = Skins.outfit(Config.values.skin, Skins.wear())
+		return worn.head == hat and worn.effect == effect
+	end
+
+	-- одеть своего персонажа так, как сейчас настроено, и сказать серверу
+	local function dress_self(menu)
+		Skins.apply(menu.ctx.player.model, menu.ctx.weapon)
+		menu.ctx.online:look()
+	end
+
+	-- Надеть купленное: набор целиком или раскраску оружия
+	function Menu:wear_skin(kind: string, index: number)
+		Config.values[if kind == "character" then "skin" else "gun_skin"] = index
+		if kind == "character" then
+			for _, slot in Wardrobe.SLOTS do
+				Config.values["wear_" .. slot.id] = ""
+			end
+		end
+		dress_self(self)
+	end
+
+	function Menu:wear_item(slot: string, id: string)
+		local set = set_items()
+		Config.values["wear_" .. slot] = if id == set[slot] then "" else id
+		if slot == "head" then
+			-- эффект набора только на его шапке, аньюжный уходит вместе со своей
+			Config.values.wear_effect = if id == set.head then "" else "none"
+		end
+		dress_self(self)
+	end
+
+	function Menu:wear_unusual(hat: string, effect: string)
+		local set = set_items()
+		Config.values.wear_head = if hat == set.head then "" else hat
+		Config.values.wear_effect = if hat == set.head and effect == set.effect then "" else effect
+		dress_self(self)
+	end
+
+	-- Примерка ------------------------------------------------------------
+
+	-- показать на персонаже то, на что смотрят в гардеробе или что выпало из кейса
+	function Menu:preview_skin()
+		local model, weapon = self.ctx.player.model, self.ctx.weapon
+		local skin, gun_skin, wear = Config.values.skin, Config.values.gun_skin, nil
+		if self.page == "cases" then
+			-- выпавший набор целиком, а пока не открывали, тот, на который нажали
+			local case = self.case
+			if case and case.state == "done" then
+				skin, wear = case.index, if case.effect then { effect = case.effect } else {}
+			elseif case and case.peek then
+				skin, wear = case.peek, {}
+			end
+		elseif self.closet == "outfit" then
+			local pick = self.item_pick
+			if pick then
+				wear = try_on(Skins.wear(), pick.slot, pick.id, pick.effect)
+			end
+		else
+			local pick = self.skin_pick
+			if pick and pick.kind == "character" then
+				skin, wear = pick.index, {}
+			elseif pick then
+				gun_skin = pick.index
+			end
+		end
+		Skins.apply(model, weapon, skin, gun_skin, wear)
+	end
+
+	-- спиной к камере, когда смотрят на то, что носят за спиной
+	function Menu:face_closet()
+		if self.state ~= "main" then
+			return
+		end
+		local back = self.page == "shop" and self.closet == "outfit" and self.slot == "back"
+		self:turn(if back then 0.35 else math.pi)
+	end
+
+	-- Камера гардероба: персонаж в середине части экрана, свободной от окна
+	function Menu:closet_view(): (CFrame?, number?)
+		local name, edge
+		if self.page == "cases" then
+			name, edge = "cases", CASE_PANEL
+		elseif self.page == "shop" and self.closet == "outfit" then
+			name, edge = self.slot or "head", 540
+			-- с эффектом камера отходит и смотрит выше, чтобы было видно и его
+			if name == "head" then
+				local pick = self.item_pick
+				local wear = Skins.wear()
+				if pick and pick.slot == "head" then
+					wear = try_on(wear, "head", pick.id, pick.effect)
+				end
+				if Skins.outfit(Config.values.skin, wear).effect ~= "none" then
+					name = "effect"
+				end
+			end
+		else
+			return nil, nil
+		end
+		local height, distance = SLOT_VIEWS[name][1], SLOT_VIEWS[name][2]
+		local free = (edge + self.w) / 2
+		-- рядом с окном кейса места меньше: чуть отходим, чтобы персонаж не заезжал за него
+		if edge == CASE_PANEL then
+			distance *= math.max(1, 440 / math.max(1, self.w - edge))
+		end
+		local side = -(free - self.w / 2) * 2 * distance * math.tan(math.rad(20)) / self.h
+		local at = self.ctx.player.body.pos + V(side, height, 0)
+		local sway = V(sin(self.clock * 0.4) * 0.02, sin(self.clock * 0.27) * 0.012, 0)
+		return CFrame.lookAt(at + V(0.25, 0.1, distance) + sway, at), 40
+	end
+
+	-- Гардероб ------------------------------------------------------------
+
+	function Menu:set_closet(name: string)
+		local weapon = self.ctx.weapon
+		self.closet = name
+		if name == "outfit" then
+			self.slot = self.slot or "head"
+			self.item_pick = nil
+			weapon:equip(1)
+		else
+			self.skin_pick = { kind = name, index = Config.values[if name == "character" then "skin" else "gun_skin"] }
+			if name == "character" then
+				weapon:equip(1)
+			end
+		end
+		if self.state == "main" then
+			weapon.lobby = if name == "weapon" then "show" elseif name == "outfit" then "low" else "rest"
+		end
+		self:face_closet()
+		self:preview_skin()
+	end
+
+	local function price_tag(parent, x, y, amount: number, color: Color3, size: number)
+		local text = bold(label(parent, tostring(amount), size, color, x, y, 60, 18))
+		skull_icon(parent, x + floor(#tostring(amount) * size * 0.62) + 12, y + 9, size / 24)
+		return text
+	end
+
+	-- кнопка покупки: цена с черепом, а если не хватает, то сразу видно почему
+	function Menu:buy_button(screen, y: number, word: string, price: number, key: string, action)
+		local profile = self.ctx.online.profile
+		local can = profile.loaded and profile.skulls >= price
+		local buy = self:button(screen, 56, y, 434, 40, "", function()
+			if profile.loaded and profile.skulls >= price then
+				action()
+				self.sounds.bought:play()
+			else
+				self.sounds.deny:play()
+				self.denied = key
+			end
+			self:rebuild()
+		end, 22, "center", can)
+		local refused = self.denied == key and not can
+		bold(label(buy, if can then word elseif refused then "NOT ENOUGH SKULLS" else word, 18,
+			if can then INK elseif refused then BAD else MUTED, 60, 0, 220, 40, "center"))
+		bold(label(buy, tostring(price), 21, if can then INK else WHITE, 270, 0, 60, 40, "right"))
+		skull_icon(buy, 348, 20, 0.8)
+	end
+
+	local function note_box(screen, y: number, text: string, color: Color3)
+		local box = frame(screen, 56, y, 434, 40, WHITE, 0.92)
+		corner(box, 4)
+		bold(label(box, text, 17, color, 0, 0, 434, 40, "center"))
+	end
+
+	-- подложка под картинкой: цвет редкости, приглушённый, чтобы тёмные вещи читались
+	local function backdrop(rarity: string): Color3
+		return Cases.style(rarity).color:Lerp(C(0.34, 0.37, 0.45), 0.62)
+	end
+
+	local function set_rarity(kind: string, index: number): string
+		local look = (if kind == "character" then Skins.CHARACTERS else Skins.GUNS)[index]
+		if look.level or look.streak then
+			return "reward"
+		end
+		local price = Skins.price(kind, index)
+		return if price == 0 then "basic" elseif price <= 12 then "common" elseif price <= 25 then "rare" else "epic"
+	end
+
+	-- список карточек с прокруткой; где остановились, там и откроется после перестройки
+	function Menu:card_list(screen, key: string, x: number, y: number, w: number, h: number, full: number)
+		local list = make("ScrollingFrame", screen, {
+			Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w + 8, h), BorderSizePixel = 0,
+			BackgroundTransparency = 1, ScrollingDirection = Enum.ScrollingDirection.Y,
+			CanvasSize = UDim2.fromOffset(0, full), ScrollBarThickness = if full > h then 5 else 0,
+			ScrollBarImageColor3 = ACCENT, Selectable = false,
+		})
+		self.scrolls = self.scrolls or {}
+		local kept = self.scrolls[key]
+		if kept then
+			list.CanvasPosition = kept
+		end
+		self.scrolling = { key = key, list = list }
+		return list
+	end
+
+	function Menu:keep_scroll()
+		local open = self.scrolling
+		if open then
+			self.scrolls[open.key] = open.list.CanvasPosition
+			self.scrolling = nil
+		end
+	end
+
+	-- открыть кейс из гардероба, сразу с нужным набором на персонаже
+	local function to_case(menu, index: number)
+		menu:open_page("cases")
+		menu.case.peek = index
+		menu:preview_skin()
+		menu:rebuild()
+	end
+
+	-- откуда берётся набор: вместо кнопки покупки
+	local function set_source(menu, screen, y: number, index: number): number
+		local look = Skins.CHARACTERS[index]
+		if look.level or look.streak then
+			note_box(screen, y, if look.level then `UNLOCKS AT LEVEL {look.level}` else "7 DAYS OF DAILY REWARDS", ACCENT)
+			return y
+		end
+		local style = Cases.style(Skins.set_rarity(index))
+		bold(label(screen, "Not sold in parts: win the whole set in a Skin Case", 14, style.color, 56, y, 434, 18))
+		y += 22
+		menu:button(screen, 56, y, 434, 40, `GET THE {string.upper(look.name)} SET FROM CASES`, function()
+			to_case(menu, index)
+		end, 18, "center", true)
+		return y
+	end
+
+	-- есть ли аньюжная шапка этого набора
+	local function set_unusual(skins, index: number): boolean
+		local head = Skins.CHARACTERS[index].items.head
+		for _, entry in Skins.unusuals(skins) do
+			if entry.hat == head then
+				return true
+			end
+		end
+		return false
+	end
+
+	local RANK = { basic = 0, rare = 1, epic = 2, legendary = 3, reward = 4 }
+
+	-- наборы и раскраски оружия: картинка, название и откуда взять, по три в ряд
+	local function build_sets(menu, screen)
+		local weapon = menu.ctx.weapon
+		local skins = menu.ctx.online.profile.skins
+		local kind = menu.closet
+		local character = kind == "character"
+		local list = if character then Skins.CHARACTERS else Skins.GUNS
+		local setting = if character then "skin" else "gun_skin"
+		local picked = if menu.skin_pick and menu.skin_pick.kind == kind then menu.skin_pick.index else Config.values[setting]
+		picked = math.clamp(picked, 1, #list)
+		-- эффект на своей шапке набор не разбирает
+		local mixed = false
+		if character then
+			for slot in Skins.wear() do
+				mixed = mixed or slot ~= "effect"
+			end
+		end
+		local order = {}
+		for i = 1, #list do
+			order[i] = i
+		end
+		local function rank(i: number): number
+			local look = list[i]
+			if character then
+				return RANK[Skins.set_rarity(i)] * 1000 + (look.level or 0)
+			end
+			if look.level or look.streak then
+				return 1000000 + (look.level or 0)
+			end
+			return Skins.price(kind, i)
+		end
+		table.sort(order, function(a, b)
+			local first, second = rank(a), rank(b)
+			return if first == second then a < b else first < second
+		end)
+		local picture = if character then 108 else 64
+		local row = picture + 48
+		local full = ceil(#list / 3) * row - 6
+		-- под списком: у оружия выбор ствола, потом описание и кнопки
+		local under = if character then 136 else 150
+		local height = min(full, floor(menu.h) - 146 - under - 20)
+		local scroll = menu:card_list(screen, kind, 56, 146, 434, height, full)
+		for slot, i in order do
+			local look = list[i]
+			local x, y = ((slot - 1) % 3) * 147, floor((slot - 1) / 3) * row
+			local owned = menu:skin_owned(kind, i)
+			local worn = Config.values[setting] == i
+			local selected = i == picked
+			local card = menu:button(scroll, x, y, 140, row - 6, "", function()
+				menu.skin_pick = { kind = kind, index = i }
+				menu:preview_skin()
+				menu:rebuild()
+			end, 16, "left", selected)
+			local rarity = if character then Skins.set_rarity(i) else set_rarity(kind, i)
+			local style = Cases.style(rarity)
+			local color = backdrop(rarity)
+			if character then
+				menu.previews:set(card, i, 4, 4, 132, picture, color)
+				local edge = frame(card, 4, picture + 2, 132, 3, style.color)
+				corner(edge, 1)
+			else
+				menu.previews:gun(card, weapon.item.kind, i, 4, 4, 132, picture, color)
+			end
+			local name = bold(label(card, look.name, 14, if selected then INK else WHITE, 8, picture + 6, 126, 18))
+			name.TextTruncate = Enum.TextTruncate.AtEnd
+			local line = picture + 25
+			if character and set_unusual(skins, i) then
+				bold(label(card, "UNUSUAL", 10, if selected then INK else Cases.style("unusual").color,
+					78, line, 56, 14, "right"))
+			end
+			if owned then
+				bold(label(card, if not worn then "OWNED" elseif mixed then "BASE" else "ON", 11,
+					if selected then INK else GOOD, 8, line, 70, 14))
+			elseif look.level or look.streak then
+				bold(label(card, if look.level then `LVL {look.level}` else "7 DAYS", 11,
+					if selected then INK else style.color, 8, line, 70, 14))
+			elseif character then
+				bold(label(card, `{style.title} CASE`, 11, if selected then INK else style.color, 8, line, 100, 14))
+			else
+				price_tag(card, 8, line - 2, Skins.price(kind, i), if selected then INK else WHITE, 13)
+			end
+		end
+		local y = 146 + height + 8
+		if not character then
+			label(screen, "Show on:", 15, MUTED, 56, y, 80, 30)
+			for i = 1, 2 do
+				menu:button(screen, 140 + (i - 1) * 176, y, 170, 30, weapon.slots[i].title, function()
+					weapon:equip(i)
+					menu:rebuild()
+				end, 14)
+			end
+			y += 36
+		end
+		local look = list[picked]
+		label(screen, look.about or look.name, 14, MUTED, 56, y, 434, 20)
+		y += 22
+		local key = Skins.key(kind, picked)
+		local price = Skins.price(kind, picked)
+		if menu:skin_owned(kind, picked) then
+			local worn = Config.values[setting] == picked and not mixed
+			local word = if worn then "EQUIPPED" elseif character then "EQUIP SET" else "EQUIP"
+			menu:button(screen, 56, y, 434, 40, word, function()
+				if not worn then
+					menu:wear_skin(kind, picked)
+					menu:rebuild()
+				end
+			end, 20, "center", not worn)
+		elseif character then
+			y = set_source(menu, screen, y, picked)
+		elseif look.level or look.streak then
+			note_box(screen, y, if look.level then `UNLOCKS AT LEVEL {look.level}` else "7 DAYS OF DAILY REWARDS", ACCENT)
+		else
+			menu:buy_button(screen, y, "BUY", price, key, function()
+				menu.wanted_skin = { kind = kind, index = picked }
+				menu.ctx.online:buy_skin(kind, picked)
+			end)
+		end
+		return y + 46
+	end
+
+	-- свой слот, вещи в нём и кнопка под ними
+	local function build_outfit(menu, screen)
+		local slot = menu.slot or "head"
+		if slot == "effect" then
+			slot = "head"
+		end
+		local skins = menu.ctx.online.profile.skins
+		local worn = Skins.outfit(Config.values.skin, Skins.wear())
+		local row = 0
+		for _, entry in Wardrobe.SLOTS do
+			if entry.id == "effect" then
+				continue -- эффект не отдельная вещь: он на аньюжной шапке
+			end
+			local y = 146 + row * 41
+			row += 1
+			local chosen = entry.id == slot
+			local button = menu:button(screen, 56, y, 92, 37, "", function()
+				menu.slot, menu.item_pick, menu.denied = entry.id, nil, nil
+				menu:face_closet()
+				menu:preview_skin()
+				menu:rebuild()
+			end, 14, "left", chosen)
+			bold(label(button, string.upper(entry.title), 13, if chosen then INK else WHITE, 8, 3, 80, 17))
+			local shown = Wardrobe.item(entry.id, worn[entry.id]).name
+			if entry.id == "head" and Skins.owns_unusual(skins, worn.head, worn.effect) then
+				shown = "UNUSUAL"
+			end
+			local name = label(button, shown, 9, if chosen then INK else MUTED, 8, 21, 80, 13)
+			name.TextTruncate = Enum.TextTruncate.AtEnd
+		end
+		menu:button(screen, 56, 146 + row * 41, 92, 37, "RESET", function()
+			menu.item_pick = nil
+			menu:wear_skin("character", Config.values.skin)
+			menu:preview_skin()
+			menu:rebuild()
+		end, 13)
+
+		-- свои аньюжки по шапкам: такая шапка стоит первой, эффект выбирают сбоку
+		local mine = {}
+		if slot == "head" then
+			for _, entry in Skins.unusuals(skins) do
+				mine[entry.hat] = mine[entry.hat] or {}
+				table.insert(mine[entry.hat], entry.effect)
+			end
+		end
+		-- дальше базовое, своё и всё остальное по редкости
+		local order = {}
+		for n, item in Wardrobe.ITEMS[slot] do
+			local rank = if mine[item.id] then -1 elseif item.free then 0 elseif menu:item_owned(slot, item.id) then 1
+				else 2 + RANK[Skins.rarity(slot, item.id)]
+			table.insert(order, { item = item, rank = rank, at = n })
+		end
+		table.sort(order, function(a, b)
+			return if a.rank == b.rank then a.at < b.at else a.rank < b.rank
+		end)
+
+		-- что выбрано: то, на что нажали, иначе надетое
+		local pick = if menu.item_pick and menu.item_pick.slot == slot then menu.item_pick else nil
+		local picked, picked_effect = worn[slot], nil
+		if pick then
+			picked, picked_effect = pick.id, pick.effect
+		elseif slot == "head" and Skins.owns_unusual(skins, worn.head, worn.effect) then
+			picked_effect = worn.effect
+		end
+
+		local unusual_style = Cases.style("unusual")
+		local row_h, picture = 134, 86
+		local full = ceil(#order / 3) * row_h - 6
+		local height = min(full, floor(menu.h) - 146 - 136 - 20)
+		local scroll = menu:card_list(screen, slot, 154, 146, 336, height, full)
+		-- с каким эффектом показать шапку: выбранный, надетый или первый из своих
+		local function effect_of(hat: string): string
+			local list = mine[hat]
+			if picked == hat and picked_effect then
+				return picked_effect
+			end
+			if worn.head == hat and table.find(list, worn.effect) then
+				return worn.effect
+			end
+			return list[1]
+		end
+
+		for n, entry in order do
+			local x, y = ((n - 1) % 3) * 114, floor((n - 1) / 3) * row_h
+			local line = picture + 27
+			local item = entry.item
+			local effects = mine[item.id]
+			local selected = item.id == picked
+			local card = menu:button(scroll, x, y, 108, row_h - 6, "", function()
+				menu.item_pick, menu.denied = { slot = slot, id = item.id, effect = effects and effect_of(item.id) }, nil
+				menu:preview_skin()
+				menu:rebuild()
+			end, 14, "left", selected)
+			local rarity = Skins.rarity(slot, item.id)
+			local style = Cases.style(rarity)
+			if effects then
+				menu.previews:unusual(card, item.id, effect_of(item.id), 4, 4, 100, picture, backdrop("unusual"))
+				style = unusual_style
+			else
+				menu.previews:item(card, slot, item.id, 4, 4, 100, picture, backdrop(rarity))
+			end
+			local edge = frame(card, 4, picture + 4, 100, 3, style.color)
+			corner(edge, 1)
+			local name = bold(label(card, item.name, 12, if selected then INK else WHITE, 6, picture + 10, 100, 17))
+			name.TextTruncate = Enum.TextTruncate.AtEnd
+			local set = Skins.source(slot, item.id)
+			local on = worn[slot] == item.id
+			if effects then
+				bold(label(card, `UNUSUAL x{#effects}`, 10, if selected then INK else unusual_style.color, 6, line, 76, 14))
+				if on then
+					bold(label(card, "ON", 11, if selected then INK else GOOD, 82, line, 22, 14, "right"))
+				end
+			elseif on then
+				bold(label(card, "ON", 11, if selected then INK else GOOD, 6, line, 80, 14))
+			elseif menu:item_owned(slot, item.id) then
+				label(card, "OWNED", 11, if selected then INK else GOOD, 6, line, 80, 14)
+			else
+				-- чужая часть: из какого она набора
+				local from = bold(label(card, `{string.upper(Skins.CHARACTERS[set].name)} SET`, 10,
+					if selected then INK else style.color, 6, line, 100, 14))
+				from.TextTruncate = Enum.TextTruncate.AtEnd
+			end
+		end
+
+		-- эффекты выбранной шапки: столбиком справа от карточек
+		if mine[picked] then
+			bold(label(screen, "EFFECT", 13, unusual_style.color, 506, 146, 150, 18))
+			local choices = { "none" }
+			for _, effect in mine[picked] do
+				table.insert(choices, effect)
+			end
+			for i, effect in choices do
+				local chosen = (picked_effect or "none") == effect
+				local word = if effect == "none" then "No effect" else Wardrobe.item("effect", effect).name
+				menu:button(screen, 506, 136 + i * 30, 150, 28, word, function()
+					menu.item_pick, menu.denied = { slot = "head", id = picked, effect = if effect == "none" then nil else effect }, nil
+					menu:preview_skin()
+					menu:rebuild()
+				end, 12, "center", chosen)
+			end
+		end
+
+		local y = 146 + max(height, 8 * 41) + 8
+		if picked_effect then
+			bold(label(screen, `UNUSUAL  •  {unusual_name(picked, picked_effect)}`, 13, unusual_style.color, 56, y, 434, 20))
+			y += 22
+			local on = menu:wears_unusual(picked, picked_effect)
+			menu:button(screen, 56, y, 434, 40, if on then "EQUIPPED" else "EQUIP", function()
+				if not on then
+					menu:wear_unusual(picked, picked_effect)
+					menu:rebuild()
+				end
+			end, 20, "center", not on)
+			return y + 46
+		end
+
+		local style = Cases.style(Skins.rarity(slot, picked))
+		local set = Skins.source(slot, picked)
+		local from = if Wardrobe.item(slot, picked).free or not set then "always yours"
+			else `part of the {Skins.CHARACTERS[set].name} set`
+		bold(label(screen, `{style.title}  •  {from}`, 13, style.color, 56, y, 434, 20))
+		y += 22
+		if menu:item_owned(slot, picked) then
+			local on = worn[slot] == picked and not (slot == "head" and Skins.owns_unusual(skins, worn.head, worn.effect))
+			menu:button(screen, 56, y, 434, 40, if on then "EQUIPPED" else "EQUIP", function()
+				if not on then
+					menu:wear_item(slot, picked)
+					menu:rebuild()
+				end
+			end, 20, "center", not on)
+		else
+			y = set_source(menu, screen, y, set)
+		end
+		return y + 46
+	end
+
+	function Menu:build_shop(screen)
+		self:shade(screen, 620, true)
+		title(screen, "WARDROBE", 34, 56 + if Input.touch then 50 else 0, 40, 320, 46)
+		self:balance(screen, 392, 40, 200)
+		for i, entry in TABS do
+			self:button(screen, 56 + (i - 1) * 146, 100, 142, 38, entry[2], function()
+				self:set_closet(entry[1])
+				self:rebuild()
+			end, 18, "center", self.closet == entry[1])
+		end
+		local y = (if self.closet == "outfit" then build_outfit else build_sets)(self, screen)
+		self:button(screen, 56, y, 434, 36, "BACK", function()
+			self:close_page()
+		end, 18)
+	end
+
+	-- Кейсы ----------------------------------------------------------------
+
+	local function sound(menu, name: string)
+		if not menu.sounds.tick then
+			menu.sounds.tick = Audio.player(Sounds.clicks(0.04, { { 0.0, 0.5, 2300, 300 } }, 0.0), -12, "UI", 6)
+			menu.sounds.jackpot = Audio.player(Sounds.perk_take(), -3, "UI", 2)
+			menu.sounds.jackpot.pitch_scale = 0.72
+		end
+		menu.sounds[name]:play()
+	end
+
+	function Menu:open_case()
+		local profile = self.ctx.online.profile
+		local case = self.case
+		if not case or case.state == "waiting" or case.state == "spin" then
+			return
+		end
+		if not profile.loaded or profile.skulls < Cases.PRICE then
+			self.sounds.deny:play()
+			case.refused = true
+			self:rebuild()
+			return
+		end
+		-- пока лента крутится, показываем то, что было до кейса, чтобы не выдать ответ
+		self.case = { state = "waiting", wait = 0, skulls = profile.skulls - Cases.PRICE,
+			before = table.clone(profile.skins), dry = profile.pity }
+		self.ctx.online:open_case()
+		self:preview_skin()
+		self:face_closet()
+		self:rebuild()
+	end
+
+	function Menu:case_result(ok: boolean, index: number, rarity: string, refund: number, effect: string?)
+		local case = self.case
+		if self.page ~= "cases" or not case or case.state ~= "waiting" then
+			return
+		end
+		if not ok then
+			self.case = { state = "idle", refused = true }
+			self.sounds.deny:play()
+			self:rebuild()
+			return
+		end
+		-- на ленте один и тот же набор не попадается ближе, чем через семь карточек:
+		-- на каждый набор хватает одной картинки
+		local rng = Random.new()
+		local reel = {}
+		for i = 1, REEL_COUNT do
+			local taken = {}
+			for n = max(i - 7, 1), i - 1 do
+				taken[reel[n].index] = true
+			end
+			if i < REEL_WIN and REEL_WIN - i <= 7 then
+				taken[index] = true
+			end
+			local a, kind, fx
+			for _ = 1, 40 do
+				a, kind, fx = Cases.pick(rng)
+				if not taken[a] then
+					break
+				end
+			end
+			reel[i] = if i == REEL_WIN then { index = index, rarity = rarity, effect = effect }
+				else { index = a, rarity = kind, effect = fx }
+		end
+		-- останавливается не ровно по середине карточки
+		local goal = (REEL_WIN - 1) * STEP + CARD_W / 2 - REEL_W / 2 + (rng:NextNumber() - 0.5) * (CARD_W - 20)
+		case.state, case.reel, case.goal, case.t, case.at = "spin", reel, goal, 0, 0
+		case.index, case.effect, case.rarity, case.refund, case.tick = index, effect, rarity, refund, 0
+		case.peek = nil
+		self:rebuild()
+	end
+
+	-- каждый кадр: крутим ленту, щёлкаем на каждой карточке и открываем ответ
+	function Menu:case_step(delta: number)
+		local case = self.case
+		if self.page ~= "cases" or not case then
+			return
+		end
+		if case.state == "waiting" then
+			case.wait += delta
+			if case.wait > 5 then
+				self.case = { state = "idle" }
+				self:rebuild()
+			end
+		elseif case.state == "spin" then
+			case.t = min(case.t + delta / SPIN, 1)
+			case.at = case.goal * (1 - (1 - case.t) ^ 3.6)
+			if case.strip then
+				case.strip.Position = UDim2.fromOffset(floor(-case.at), 0)
+				self:reel_pictures()
+			end
+			local passed = floor((case.at + REEL_W / 2) / STEP)
+			if passed ~= case.tick then
+				case.tick = passed
+				sound(self, "tick")
+			end
+			if case.t >= 1 then
+				case.state = "done"
+				sound(self, "jackpot")
+				if case.effect or case.rarity == "legendary" then
+					self.sounds.bought:play()
+				end
+				self:preview_skin()
+				self:face_closet()
+				self:rebuild()
+			end
+		end
+	end
+
+	-- карточка ленты: набор целиком, редкость, а аньюжка светится фиолетовым.
+	-- Возвращает окошко для картинки
+	local function reel_card(strip, i: number, drop)
+		local look = Skins.CHARACTERS[drop.index]
+		local style = Cases.style(drop.rarity)
+		local purple = Cases.style("unusual").color
+		local card = frame(strip, (i - 1) * STEP, 7, CARD_W, CARD_H,
+			PANEL:Lerp(if drop.effect then purple else style.color, if drop.effect then 0.42 else 0.14))
+		corner(card, 6)
+		if drop.effect then
+			stroke(card, purple, 2)
+		end
+		local window = frame(card, 4, 4, CARD_W - 8, 104, backdrop(drop.rarity))
+		corner(window, 4)
+		local name = bold(label(card, look.name, 13, WHITE, 4, 110, CARD_W - 8, 17, "center"))
+		name.TextTruncate = Enum.TextTruncate.AtEnd
+		local fx = if drop.effect then Wardrobe.item("effect", drop.effect) else nil
+		bold(label(card, if fx then "UNUSUAL" else style.title, 10, if fx then purple else style.color,
+			4, 126, CARD_W - 8, 13, "center"))
+		frame(card, 0, CARD_H - 6, CARD_W, 6, style.color)
+		return window
+	end
+
+	-- картинки только тем карточкам, что сейчас видны
+	function Menu:reel_pictures()
+		local case = self.case
+		if not case or not case.windows then
+			return
+		end
+		local first = floor((case.at or 0) / STEP) + 1
+		for i = first, min(first + 6, #case.windows) do
+			local drop = case.drops[i]
+			self.previews:reel(case.windows[i], drop.index, 0, 0, CARD_W - 8, 104, backdrop(drop.rarity))
+		end
+	end
+
+	function Menu:build_cases(screen)
+		local profile = self.ctx.online.profile
+		local case = self.case or { state = "idle" }
+		self.case = case
+		local busy = case.state == "waiting" or case.state == "spin"
+		self:shade(screen, 620)
+		local panel = frame(screen, 40, floor((self.h - 648) / 2) + 28, 720, 592, PANEL, 0.05)
+		panel.Active = true
+		corner(panel, 8)
+		local unusual = Cases.style("unusual")
+		stroke(panel, unusual.color, 2, 0.35)
+		local gap = if Input.touch then 24 else 0
+		title(panel, Cases.NAME, 34, 30 + gap, 8, 420, 46)
+		label(panel, "Every case holds a whole set. Set parts are never sold on their own", 13, MUTED, 30 + gap, 52, 460, 20)
+		-- банк
+		local bank = frame(panel, 510, 12, 190, 56, BLACK, 0.55)
+		corner(bank, 6)
+		skull_icon(bank, 34, 27, 1.5)
+		local shown = if busy then case.skulls else profile.skulls
+		bold(label(bank, tostring(shown), 26, WHITE, 66, 4, 116, 32))
+		label(bank, "skulls", 12, MUTED, 66, 34, 100, 16)
+
+		-- лента
+		local reel = frame(panel, 20, 80, REEL_W, CARD_H + 14, BLACK, 0.4)
+		reel.ClipsDescendants = true
+		corner(reel, 6)
+		local strip = reel
+		local drops = case.reel
+		if drops then
+			strip = frame(reel, floor(-case.at), 0, REEL_COUNT * STEP, CARD_H + 14)
+			case.strip = strip
+		else
+			-- витрина: несколько наборов из кейса
+			drops = {}
+			for _, wanted in SHOWCASE do
+				for i, look in Skins.CHARACTERS do
+					if look.name == wanted then
+						table.insert(drops, { index = i, rarity = look.case })
+					end
+				end
+			end
+			case.strip = nil
+		end
+		case.drops, case.windows = drops, {}
+		for i, drop in drops do
+			case.windows[i] = reel_card(strip, i, drop)
+		end
+		if case.reel then
+			self:reel_pictures()
+			local marker = frame(reel, REEL_W / 2 - 2, 0, 4, CARD_H + 14, ACCENT)
+			marker.ZIndex = 4
+		else
+			for i, drop in drops do
+				self.previews:reel(case.windows[i], drop.index, 0, 0, CARD_W - 8, 104, backdrop(drop.rarity))
+			end
+		end
+
+		-- что выпало
+		local y = 248
+		local result = frame(panel, 20, y, REEL_W, 72, BLACK, 0.55)
+		corner(result, 6)
+		if case.state == "done" then
+			local index = case.index
+			local look = Skins.CHARACTERS[index]
+			local style = Cases.style(case.rarity)
+			local duplicate = case.before[Skins.key("character", index)] == true
+			stroke(result, if case.effect then unusual.color else style.color, 2)
+			self.previews:set(result, index, 6, 4, 56, 64, backdrop(case.rarity))
+			local left = 72
+			local hat = look.items.head
+			if case.effect then
+				self.previews:unusual(result, hat, case.effect, 66, 4, 64, 64, backdrop("unusual"))
+				left = 140
+			end
+			bold(label(result, `{style.title}: {look.name} set`, 19, style.color, left, 6, 360, 24))
+			local note
+			if case.effect then
+				bold(label(result, `UNUSUAL {unusual_name(hat, case.effect)}`, 13, unusual.color, left, 30, 372, 18))
+				note = if duplicate then `You had the set: +{case.refund} skulls back` else "Set and unusual hat are yours"
+			else
+				note = if duplicate then `You already had it: +{case.refund} skulls back`
+					else "All 7 parts are yours: wear the set or mix them"
+			end
+			label(result, note, 13, if duplicate then MUTED else GOOD, left, 49, 380, 18)
+			local worn = Skins.outfit(Config.values.skin, Skins.wear())
+			local on = Config.values.skin == index and worn.head == hat and worn.top == look.items.top
+				and (case.effect == nil or worn.effect == case.effect)
+			self:button(result, REEL_W - 148, 14, 134, 44, if on then "EQUIPPED" else "EQUIP", function()
+				if not on then
+					self:wear_skin("character", index)
+					if case.effect then
+						self:wear_unusual(hat, case.effect)
+					end
+					self:preview_skin()
+					self:rebuild()
+				end
+			end, 20, "center", not on)
+		else
+			local text = if busy then "Opening..." elseif case.refused then `Not enough skulls: the case costs {Cases.PRICE}`
+				elseif case.peek then `{Skins.CHARACTERS[case.peek].name}: {Skins.CHARACTERS[case.peek].about}`
+				else "Tap a set below to see it on you"
+			bold(label(result, text, 19, if case.refused then BAD elseif busy then ACCENT else TEXT, 0, 0, REEL_W, 72, "center"))
+		end
+
+		-- что внутри: все наборы кейса, их шансы и что уже есть
+		y = 328
+		local owned = if busy then case.before else profile.skins
+		local inside = {}
+		for _, entry in Cases.ODDS do
+			for _, i in Cases.pool(entry.id) do
+				table.insert(inside, { index = i, odds = entry, chance = entry.chance / #Cases.pool(entry.id) })
+			end
+		end
+		local have = 0
+		for n, entry in inside do
+			local i = entry.index
+			local mine = Skins.owns_set(owned, i)
+			if mine then
+				have += 1
+			end
+			local col, row = (n - 1) % 7, (n - 1) // 7
+			local chosen = case.peek == i and case.state == "idle"
+			local tile = self:button(panel, 20 + col * 98, y + 26 + row * 50, 92, 45, "", function()
+				if busy then
+					return
+				end
+				self.case = { state = "idle", peek = i }
+				self:preview_skin()
+				self:rebuild()
+			end, 14, "left", chosen)
+			local name = bold(label(tile, Skins.CHARACTERS[i].name, 12, if chosen then INK else WHITE, 3, 4, 86, 17, "center"))
+			name.TextTruncate = Enum.TextTruncate.AtEnd
+			bold(label(tile, if mine then "OWNED" else string.format("%.0f%%", entry.chance), 11,
+				if chosen then INK elseif mine then GOOD else MUTED, 3, 23, 86, 14, "center"))
+			local edge = frame(tile, 4, 39, 84, 3, entry.odds.color)
+			corner(edge, 1)
+		end
+		bold(label(panel, `YOU HAVE {have} / {#inside} SETS`, 14, ACCENT, 24, y, 260, 20))
+		for i, entry in Cases.ODDS do
+			bold(label(panel, `{entry.title} {entry.chance}%`, 13, entry.color, 320 + (i - 1) * 126, y, 122, 20,
+				if i == #Cases.ODDS then "right" else "left"))
+		end
+
+		y = 456
+		bold(label(panel, `{Cases.UNUSUAL}% UNUSUAL: the set's hat also comes with a random effect`, 14, unusual.color, 24, y, 680, 20))
+		local dry = if busy then case.dry else profile.pity
+		local left = max(Cases.PITY - dry, 1)
+		local promise = if left == 1 then "Next case is UNUSUAL for sure" else `Unusual for sure within {left} cases`
+		label(panel, `{promise}   •   Your unusual hats: {#Skins.unusuals(owned)}   •   Duplicate set: +{Cases.REFUND.set} skulls`,
+			12, MUTED, 24, y + 22, 680, 18)
+
+		local open = self:button(panel, 20, 508, 470, 64, "", function()
+			self:open_case()
+		end, 24, "center", not busy)
+		local ink = if busy then MUTED else INK
+		bold(label(open, if busy then "OPENING..." elseif case.state == "done" then "OPEN AGAIN" else "OPEN CASE", 27, ink, 40, 0, 260, 64,
+			"center"))
+		bold(label(open, tostring(Cases.PRICE), 27, ink, 290, 0, 70, 64, "right"))
+		skull_icon(open, 384, 32, 1.05)
+		self:button(panel, 500, 508, 200, 64, "BACK", function()
+			self:close_page()
+		end, 22)
+	end
+end

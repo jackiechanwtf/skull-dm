@@ -1,0 +1,434 @@
+-- Приблуды на клавише G (вкладка UTILITY): крюк-кошка, световая граната и стимулятор
+local Mathx = require(script.Parent.Mathx)
+local Config = require(script.Parent.Config)
+local Input = require(script.Parent.Input)
+local Audio = require(script.Parent.Audio)
+local Sounds = require(script.Parent.Sounds)
+local Guns = require(script.Parent.Guns)
+local Fx = require(script.Parent.Fx)
+
+local V = Vector3.new
+local C = Color3.new
+local S = Mathx.S
+local exp, max = math.exp, math.max
+
+local Utility = {}
+Utility.__index = Utility
+
+Utility.ORDER = { "grapple", "flash", "stim" }
+Utility.LIST = {
+	grapple = { title = "Grappling Hook", tag = "HOOK", cooldown = 10.0, color = C(0.35, 0.85, 1.0),
+		about = "Shoot a hook and reel yourself in. You cannot shoot while you fly.",
+		how = "Aim at a wall or roof and press the key. Jump or the key again lets go, you keep the speed." },
+	flash = { title = "Flashbang", tag = "FLASH", cooldown = 18.0, color = C(1.0, 0.93, 0.55),
+		about = "Blinds for up to 3 seconds anyone who looks at it, you too.",
+		how = "Throw it around a corner and push. Pops after a second. Turn away to save your eyes." },
+	stim = { title = "Stim", tag = "STIM", cooldown = 20.0, color = C(0.78, 0.42, 1.0),
+		about = "A violent burst of speed for 1.2 seconds. You cannot shoot.",
+		how = "Press the key. Close the gap, flank or run away." },
+}
+Utility.RANGE = 32 -- метров до зацепа
+
+local HOOK_SPEED = 95.0 -- полёт крюка
+local PULL_SPEED = 23.0
+local PULL_ACCEL = 4.5 -- как быстро набирается скорость (доля за секунду)
+local STEER = 9.0 -- клавишами можно раскачаться вбок
+local PULL_LIMIT = 2.2
+local ARRIVE = 1.9
+local THROW_SPEED = 17.0
+local STIM_TIME = 1.2
+local STIM_SPEED = 1.8
+local STIM_SLIDE = 1.35 -- подкат и так быстрый, ему прибавка скромнее
+local TAIL = 0.55 -- шлейф крюка тянется ещё столько после отцепа
+Utility.STIM_TIME = STIM_TIME
+
+function Utility.equipped(): string
+	return if Utility.LIST[Config.values.utility] then Config.values.utility else "grapple"
+end
+
+function Utility.info()
+	return Utility.LIST[Utility.equipped()]
+end
+
+-- Трос и крюк ----------------------------------------------------------------
+
+local function part(parent: Instance, size: Vector3, color: Color3, material: Enum.Material?)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = false
+	p.Material = material or Enum.Material.Metal
+	p.Color = color
+	p.Size = size * S
+	p.Parent = parent
+	return p
+end
+
+local Rope = {}
+Rope.__index = Rope
+
+function Utility.make_rope(folder: Instance)
+	local model = Instance.new("Model")
+	model.Name = "Rope"
+	local steel = C(0.09, 0.1, 0.12)
+	local rope = setmetatable({ folder = folder, model = model, shown = false }, Rope)
+	rope.cord = part(model, V(0.03, 0.03, 1), steel)
+	rope.core = part(model, V(0.012, 0.012, 1), Utility.LIST.grapple.color, Enum.Material.Neon)
+	rope.hub = part(model, V(0.11, 0.11, 0.14), steel)
+	rope.claws = {}
+	for i = 1, 3 do
+		rope.claws[i] = part(model, V(0.035, 0.035, 0.17), steel)
+	end
+	rope.eye = part(model, V(0.06, 0.06, 0.04), Utility.LIST.grapple.color, Enum.Material.Neon)
+	return rope
+end
+
+function Rope:draw(from: Vector3, to: Vector3)
+	local span = to - from
+	local length = span.Magnitude
+	if length < 0.05 then
+		self:hide()
+		return
+	end
+	local along = CFrame.lookAt(to, to + span)
+	local middle = CFrame.lookAt((from + to) / 2, to)
+	self.cord.Size = V(0.03, 0.03, length) * S
+	self.core.Size = V(0.012, 0.012, length) * S
+	self.cord.CFrame = Mathx.studs(middle)
+	self.core.CFrame = Mathx.studs(middle * CFrame.new(0, 0.018, 0))
+	self.hub.CFrame = Mathx.studs(along * CFrame.new(0, 0, 0.06))
+	self.eye.CFrame = Mathx.studs(along * CFrame.new(0, 0, 0.15))
+	for i, claw in self.claws do
+		local turn = CFrame.Angles(0, 0, i * math.pi * 2 / 3)
+		claw.CFrame = Mathx.studs(along * turn * CFrame.new(0, 0.085, 0.02) * CFrame.Angles(0.75, 0, 0))
+	end
+	if not self.shown then
+		self.shown = true
+		self.model.Parent = self.folder
+	end
+end
+
+function Rope:hide()
+	if self.shown then
+		self.shown = false
+		self.model.Parent = nil
+	end
+end
+
+function Rope:destroy()
+	self.shown = false
+	self.model:Destroy()
+end
+
+-- Своя приблуда --------------------------------------------------------------
+
+function Utility.new(player)
+	return setmetatable({
+		player = player, cooldown = 0, total = 1, state = "", time = 0, anchor = Vector3.zero, flight = 0,
+		was = false, stuck = 0, deny = 0, rope = nil, on_rope = nil, on_throw = nil, on_stim = nil, flash = nil, boost = 0, lower = 0, tail = 0,
+		inject = nil, flashed = 0, syringe = nil,
+		click_audio = Audio.player(Sounds.clicks(0.09, { { 0.0, 0.8, 1300, 90 } }, 0.0), -6, "UI", 2),
+		launch_audio = Audio.player(player.jump_audio.stream, -6, "Moves", 2),
+		hit_audio = Audio.player(player.land_audio.stream, -5, "Moves", 2),
+		stim_audio = Audio.player(Sounds.shield_up(), -9, "UI", 2),
+	}, Utility)
+end
+
+function Utility:holding(): boolean
+	return self.state == "fly" or self.state == "pull"
+end
+
+function Utility:pulling(): boolean
+	return self.state == "pull"
+end
+
+function Utility:chest(): Vector3
+	return self.player.body.pos + V(0, 0.35, 0)
+end
+
+-- Куда зацепится крюк, если выстрелить прямо сейчас (nil: некуда)
+function Utility:find_anchor(): Vector3?
+	local camera = self.player.weapon:camera_cframe()
+	local from = camera.Position
+	local hit = self.player.world:raycast(from, from + camera.LookVector * (Utility.RANGE + 8))
+	if not hit then
+		return nil
+	end
+	local distance = (hit.position - self:chest()).Magnitude
+	if distance < 3 or distance > Utility.RANGE then
+		return nil
+	end
+	return hit.position
+end
+
+function Utility:refuse()
+	self.deny = 0.4
+end
+
+function Utility:use()
+	if self.cooldown > 0 then
+		self:refuse()
+		return
+	end
+	local kind = Utility.equipped()
+	if kind == "grapple" then
+		local anchor = self:find_anchor()
+		if not anchor then
+			self:refuse()
+			return
+		end
+		self.state, self.time, self.anchor = "fly", 0, anchor
+		self.flight = (anchor - self:chest()).Magnitude / HOOK_SPEED
+		self.launch_audio.pitch_scale = 1.9
+		self.launch_audio:play()
+		if self.on_rope then
+			self.on_rope(anchor)
+		end
+		return
+	end
+	local info = Utility.LIST[kind]
+	self.cooldown, self.total = info.cooldown, info.cooldown
+	if kind == "flash" then
+		-- бросок по взгляду, чуть вверх; из руки, но не сквозь стену
+		local look = self.player.weapon:camera_cframe().LookVector
+		local chest = self:chest()
+		local hand = chest + V(0, 0.3, 0)
+		local origin = hand + look * 0.6
+		local hit = self.player.world:raycast(hand, origin)
+		if hit then
+			origin = hand
+		end
+		local velocity = look * THROW_SPEED + V(0, 3.0, 0)
+		self.launch_audio.pitch_scale = 1.15
+		self.launch_audio:play()
+		if self.flash then
+			self.flash:throw(origin, velocity)
+		end
+		if self.on_throw then
+			self.on_throw(origin, velocity)
+		end
+	else
+		-- сначала укол: шприц в руке, перезарядка и зелье прерываются
+		self.inject = 0
+		self.player.weapon:stop_reload()
+		self.player.weapon:stop_drink()
+		self.click_audio.pitch_scale = 0.8
+		self.click_audio:play()
+		if self.on_stim then
+			self.on_stim()
+		end
+	end
+end
+
+-- Игла вошла: отсюда начинается ускорение
+function Utility:stab()
+	self.boost = STIM_TIME
+	self.flashed = 1
+	self.click_audio.pitch_scale = 1.5
+	self.click_audio:play()
+	self.stim_audio.pitch_scale = 0.55
+	self.stim_audio:play()
+	-- в прыжке тоже разгоняемся, не дожидаясь земли
+	local player = self.player
+	player.air_speed = math.max(player.air_speed, player:run_speed())
+	player.weapon.cam_kick += V(2.2, -1.4, 3.0)
+	local neck = player.model.upper:world(player:model_world()) * V(-0.09, 0.5, 0)
+	for _ = 1, 9 do
+		Fx.bit({
+			pos = neck, vel = V(Mathx.randf_range(-1.6, 0.4), Mathx.randf_range(-0.4, 1.8), Mathx.randf_range(-1.2, 1.2)),
+			gravity = V(0, -4, 0), size = Vector3.one * Mathx.randf_range(0.018, 0.036), life = Mathx.randf_range(0.18, 0.34),
+			colors = { C(1.0, 0.85, 1.0), C(0.75, 0.3, 1.0), C(0.3, 0.0, 0.8) }, shrink = true,
+		})
+	end
+end
+
+-- Во сколько раз быстрее бегаем и скользим под стимулятором
+function Utility:speed_mult(): number
+	return if self.boost > 0 then STIM_SPEED else 1
+end
+
+function Utility:slide_mult(): number
+	return if self.boost > 0 then STIM_SLIDE else 1
+end
+
+-- Руки заняты: на крюке, во время укола и под стимулятором стрелять нельзя
+function Utility:busy(): boolean
+	return self:holding() or self.inject ~= nil or self.boost > 0
+end
+
+-- Каким цветом сейчас тянется шлейф копий
+function Utility:trail(): string?
+	if self.boost > 0 then
+		return "purple"
+	end
+	return if self.tail > 0 then "blue" else nil
+end
+
+-- Отцепиться. Скорость остаётся; jumped: прыжком, с подбросом вверх
+function Utility:release(jumped: boolean)
+	if not self:holding() then
+		return
+	end
+	local pulling = self.state == "pull"
+	self.state = ""
+	self.cooldown, self.total = Utility.LIST.grapple.cooldown, Utility.LIST.grapple.cooldown
+	if self.on_rope then
+		self.on_rope(nil)
+	end
+	if not pulling then
+		return
+	end
+	local player = self.player
+	local body = player.body
+	if jumped then
+		body.vel = Mathx.withY(body.vel, math.min(max(body.vel.Y, 0) + 4.5, 11))
+		player.jump_audio.pitch_scale = 1.2
+		player.jump_audio:play()
+	end
+	-- в воздухе клавиши не тормозят разгон крюка, а двойной прыжок ещё есть
+	player.air_speed = max(Vector2.new(body.vel.X, body.vel.Z).Magnitude, player:run_speed())
+	player.jumps_used = 1
+end
+
+function Utility:cancel()
+	if self:holding() and self.on_rope then
+		self.on_rope(nil)
+	end
+	self.state = ""
+	self.boost, self.lower, self.tail, self.flashed = 0, 0, 0, 0
+	self.inject = nil
+	if self.syringe then
+		self.syringe.node.visible = false
+	end
+end
+
+function Utility:reset()
+	self:cancel()
+	self.cooldown, self.deny = 0, 0
+end
+
+-- Клавиша и перезарядка
+function Utility:update(delta: number)
+	self.boost = max(self.boost - delta, 0)
+	self.flashed = max(self.flashed - delta * 4, 0)
+	if self.inject then
+		local before = self.inject
+		self.inject += delta
+		if before < Guns.INJECT_AT and self.inject >= Guns.INJECT_AT then
+			self:stab()
+		end
+		if before < Guns.INJECT_TOSS and self.inject >= Guns.INJECT_TOSS then
+			self:drop_syringe()
+		end
+		if self.inject >= Guns.INJECT_TIME then
+			self.inject = nil
+		end
+	end
+	self.tail = if self:holding() then TAIL else max(self.tail - delta, 0)
+	-- насколько опущен ствол, пока стрелять нельзя
+	self.lower = math.clamp(self.lower + (if self:busy() then delta else -delta) * 9, 0, 1)
+	self.cooldown = max(self.cooldown - delta, 0)
+	self.deny = max(self.deny - delta, 0)
+	local down = Input.held("utility")
+	if down and not self.was then
+		if self:holding() then
+			self:release(false)
+		else
+			self:use()
+		end
+	end
+	self.was = down
+end
+
+-- Левая рука колет шприц в шею. Отдаёт, где кисть и как повёрнута
+function Utility:pose_syringe(rest: Vector3): (Vector3, CFrame)
+	local model = self.player.model
+	if not self.syringe or self.syringe.node.parent ~= model.upper then
+		self.syringe = Guns.syringe(model.upper)
+	end
+	local hand, turn, push, shown, tilt = Guns.inject_pose(self.inject, rest)
+	self.syringe.node.cf = turn
+	self.syringe.node.visible = shown
+	Guns.syringe_push(self.syringe, push)
+	-- голову отклоняет, подставляя шею
+	model.head.cf = model.head.cf * CFrame.Angles(0.1 * tilt, 0, -0.24 * tilt)
+	return hand, turn
+end
+
+function Utility:drop_syringe()
+	local syringe = self.syringe
+	if not syringe then
+		return
+	end
+	local player = self.player
+	syringe.node.visible = false
+	local turn = CFrame.Angles(0, player.model_yaw, 0)
+	local velocity = turn.RightVector * -2.4 + V(0, 1.9, 0) + player.body.real * 0.6
+	local at = syringe.node:world(player:model_world())
+	Fx.drop(V(0.2, 0.05, 0.05), at, velocity, C(0.85, 0.87, 0.92), false, 3.0, nil, V(5, 4, 17))
+end
+
+-- Движение под крюком. Зовётся после обычного движения и перебивает его
+function Utility:drive(delta: number, direction: Vector3)
+	local player = self.player
+	local body = player.body
+	if self.state == "fly" then
+		self.time += delta
+		if self.time >= self.flight then
+			self.state, self.time, self.stuck = "pull", 0, 0
+			self.hit_audio.pitch_scale = 1.8
+			self.hit_audio:play()
+			-- встаём, только если над головой есть место
+			if player.sliding then
+				player:finish_slide(false)
+			end
+			if player.crouching and player:can_stand() then
+				player:stand_up()
+			end
+			-- отрываемся от пола
+			body.vel = Mathx.withY(body.vel, max(body.vel.Y, 6))
+			body.on_floor = false
+		end
+	elseif self.state == "pull" then
+		self.time += delta
+		local to = self.anchor - self:chest()
+		local distance = to.Magnitude
+		local velocity = body.vel:Lerp(to.Unit * PULL_SPEED, 1 - exp(-PULL_ACCEL * delta))
+		body.vel = velocity + direction * (STEER * delta)
+		if body.vel.Y > 0 then
+			body.on_floor = false
+		end
+		-- упёрлись в стену и не двигаемся
+		self.stuck = if self.time > 0.2 and body.real.Magnitude < 3 then self.stuck + delta else 0
+		if distance < ARRIVE or self.time > PULL_LIMIT or self.stuck > 0.2 then
+			local arrived = distance < ARRIVE
+			self:release(false)
+			if arrived then
+				-- подскок на кромку
+				body.vel = Mathx.withY(body.vel, max(body.vel.Y, 5))
+			end
+		end
+	end
+end
+
+-- Трос от левой руки. root: где стоит персонаж в этом кадре
+function Utility:draw(root: CFrame, folder: Instance)
+	if not self:holding() then
+		if self.rope then
+			self.rope:hide()
+		end
+		return
+	end
+	self.rope = self.rope or Utility.make_rope(folder)
+	local model = self.player.model
+	local from = model.upper:world(root) * (model.rope_hand or V(-0.2, 0.35, -0.3))
+	local to = self.anchor
+	if self.state == "fly" then
+		to = from:Lerp(to, math.clamp(self.time / max(self.flight, 0.01), 0, 1))
+	end
+	self.rope:draw(from, to)
+end
+
+return Utility

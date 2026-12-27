@@ -1,0 +1,961 @@
+-- Модели оружия из блоков
+local Node = require(script.Parent.Node)
+local Mathx = require(script.Parent.Mathx)
+
+local V = Vector3.new
+local C = Color3.new
+
+local Guns = {}
+
+Guns.RIGHT_HAND = V(0, -0.11, 0.15)
+Guns.HAND_SIZE = V(0.145, 0.12, 0.132)
+Guns.LEFT_HAND = V(0, -0.08, -0.17)
+Guns.MAG_POS = V(0, -0.18, -0.1)
+Guns.HANDLE_POS = V(-0.07, 0.04, 0.08)
+Guns.MUZZLE = V(0, 0.03, -0.66)
+Guns.PUMP_POS = V(0, -0.04, -0.3)
+Guns.PUMP_HAND = V(0, -0.135, -0.3)
+Guns.SG_MUZZLE = V(0, 0.04, -0.74)
+Guns.POTION_RIGHT = V(0.035, -0.035, 0.075)
+Guns.POTION_LEFT = V(-0.045, -0.055, -0.07)
+
+-- где держат каждый ствол (в координатах корпуса): близко к груди, как в старом Fortnite
+Guns.REST = {
+	rifle = V(0.26, 0.31, -0.25),
+	shotgun = V(0.24, 0.31, -0.2),
+	smg = V(0.24, 0.33, -0.25),
+	revolver = V(0.29, 0.57, -0.48),
+	lmg = V(0.28, 0.27, -0.25),
+	sniper = V(0.25, 0.32, -0.23),
+}
+
+-- в прицеле ствол поднят к щеке и придвинут к глазам: видно, что целишься, а не стреляешь от бедра
+Guns.AIMED = {
+	rifle = V(0.2, 0.46, -0.31),
+	shotgun = V(0.19, 0.46, -0.26),
+	smg = V(0.19, 0.47, -0.32),
+	revolver = V(0.27, 0.69, -0.53),
+	lmg = V(0.21, 0.43, -0.31),
+	sniper = V(0.2, 0.47, -0.29),
+}
+
+-- пистолет: пока не стреляешь, бежишь с ним в правой как обычный человек - руки согнуты и
+-- качаются в противоход ногам, ствол вперёд-вниз. Стреляешь или целишься - обе руки вперёд
+Guns.PISTOL = { revolver = true }
+Guns.PISTOL_PIVOT = V(0.02, 0.43, 0.02) -- вокруг плеч руки ходят вверх и вниз за взглядом
+Guns.PISTOL_RELOAD = V(0.1, 0.44, -0.4)
+
+-- Прицеливание от первого лица: точка ствола на линии взгляда (без обвеса и с прицелом)
+-- и сколько от неё до глаза. Оружие ставится так, чтобы эта точка была в центре экрана
+Guns.SIGHTS = {
+	rifle = { iron = V(0, 0.118, 0.19), optic = V(0, 0.118, -0.04), near = 0.24, far = 0.3 },
+	shotgun = { iron = V(0, 0.115, -0.72), optic = V(0, 0.112, 0.0), near = 0.86, far = 0.3 },
+	smg = { iron = V(0, 0.142, 0.11), optic = V(0, 0.142, -0.02), near = 0.25, far = 0.3 },
+	revolver = { iron = V(0, 0.139, 0.13), optic = V(0, 0.149, -0.14), near = 0.46, far = 0.55 },
+	lmg = { iron = V(0, 0.192, 0.06), optic = V(0, 0.2, 0.05), near = 0.26, far = 0.34 },
+	sniper = { iron = V(0, 0.099, -0.11), optic = V(0, 0.099, -0.11), near = 0.3, far = 0.3 },
+}
+
+-- Куда уезжает пистолет, когда смотришь вверх или вниз (pitch: что не взял на себя корпус)
+function Guns.pistol_orbit(position: Vector3, pitch: number): Vector3
+	local pivot = Guns.PISTOL_PIVOT
+	return pivot + Mathx.rotX(pitch):VectorToWorldSpace(position - pivot)
+end
+
+-- Руки с пистолетом на ходу: где правая кисть, как наклонён ствол и где левая кисть.
+-- walk 0 - стоишь (руки висят), 1 - бежишь. Левая нога впереди, когда sin(phase) > 0,
+-- значит вперёд в этот момент идёт правая рука, а левая назад
+function Guns.pistol_carry(phase: number, walk: number, sprint: boolean): (Vector3, Vector3, Vector3)
+	local k = math.clamp(walk, 0, 1)
+	local s = math.sin(phase)
+	local reach, rise = if sprint then 0.25 else 0.19, if sprint then 0.11 else 0.075
+	local right = V(0.35, -0.06, -0.04):Lerp(V(0.355 - s * 0.03, 0.16 + s * rise, -0.08 - s * reach), k)
+	local left = V(-0.33, -0.06, -0.02):Lerp(V(-0.33 - s * 0.035, 0.16 - s * rise, -0.06 + s * reach), k)
+	local run_pitch = -0.5 + s * (if sprint then 0.42 else 0.3)
+	return right, V(-1.0 + (run_pitch + 1.0) * k, 0.2, -0.06), left
+end
+
+-- Бег на Shift, как в старом Fortnite: ствол поперёк пояса дулом влево, качается в такт шагам
+function Guns.sprint_pose(phase: number): (Vector3, Vector3)
+	local step = math.sin(phase)
+	return V(0.05 + step * 0.045, 0.2 + math.abs(step) * 0.05, -0.3 + math.cos(phase * 2) * 0.012),
+		V(0.12 + math.abs(step) * 0.08, 1.08 + step * 0.09, -0.1 + step * 0.05)
+end
+
+local box = Node.box
+
+-- Кисти: цельный блок без пальцев, но посаженный так, что обхватывает то, за что держится
+--   "trigger", "grip"  на рукояти (w её полуширина, d где её перёд)
+--   "under"            снизу под цевьём (w полуширина цевья, d на сколько выше кисти его низ)
+--   "cup"              левая поддерживает пистолет сбоку
+--   "fist"             просто кулак: трос, стена, шприц
+function Guns.reshape(hand, style: string, w: number?, d: number?)
+	local key = `{style} {w} {d}`
+	if hand.shape == key then
+		return
+	end
+	hand.shape = key
+	local color = hand.skin
+	for _, child in hand.children do
+		color = child.color
+		child:destroy()
+	end
+	table.clear(hand.children)
+	local half, at = w or 0.03, d or 0
+	if style == "under" then
+		box(hand, V(half * 2 + 0.042, 0.088, 0.122), V(0, at - 0.009, 0), color, "hand")
+	elseif style == "trigger" or style == "grip" then
+		local front = at - 0.016
+		box(hand, V(half * 2 + 0.058, 0.108, 0.064 - front), V(0, 0, (0.064 + front) / 2), color, "hand")
+	elseif style == "cup" then
+		box(hand, V(0.11, 0.108, 0.112), V(-0.006, -0.004, -0.028), color, "hand")
+	else
+		box(hand, V(0.12, 0.11, 0.116), Vector3.zero, color, "hand")
+	end
+end
+
+-- Оружие не должно уходить в тело: если угол ствола оказался в туловище или голове,
+-- всё оружие выталкивается вперёд или вбок, куда ближе
+local SKIN_GAP = 0.012
+-- насколько выстрел толкает тело
+Guns.BODY_KICK = { rifle = 1.0, smg = 0.6, lmg = 0.8, revolver = 1.8, shotgun = 2.8, sniper = 2.6 }
+local function solids(model)
+	local list = {}
+	local function add(node, size: Vector3, at: Vector3)
+		local scale = node.scale or Vector3.one
+		table.insert(list, { cf = node.cf * CFrame.new(at * scale), half = size * scale / 2 })
+	end
+	add(model.chest, V(0.37, 0.25, 0.22), V(0, 0.375, 0))
+	add(model.waist, V(0.31, 0.19, 0.2), V(0, 0.175, 0))
+	add(model.head, V(0.25, 0.3, 0.245), V(0, 0.14, 0))
+	for _, x in { -0.215, 0.215 } do
+		add(model.chest, V(0.135, 0.115, 0.17), V(x, 0.442, 0))
+	end
+	return list
+end
+
+local function corners(node, cf: CFrame, out)
+	local at = cf * node.cf
+	if node.size and node.role ~= "hand" and node.visible then
+		-- не только углы: длинный блок может зайти в тело боком
+		local h = node.size / 2
+		local steps = math.clamp(math.ceil(node.size.Z / 0.07), 1, 8)
+		for x = -1, 1, 2 do
+			for y = -1, 1, 2 do
+				for i = 0, steps do
+					table.insert(out, at * V(h.X * x, h.Y * y, h.Z * (2 * i / steps - 1)))
+				end
+			end
+		end
+	end
+	for _, child in node.children do
+		if child.role ~= "hand" and child.visible then
+			corners(child, at, out)
+		end
+	end
+end
+
+function Guns.keep_out(parts, model)
+	local points = {}
+	corners(parts.node, CFrame.identity, points)
+	local boxes = solids(model)
+	for _ = 1, 2 do
+		local total = Vector3.zero
+		for _, solid in boxes do
+			local inverse = solid.cf:Inverse()
+			local half = solid.half + Vector3.one * SKIN_GAP
+			local forward, side = 0, 0
+			for _, point in points do
+				local q = inverse * point
+				if math.abs(q.X) < half.X and math.abs(q.Y) < half.Y and math.abs(q.Z) < half.Z then
+					local out_front = q.Z + half.Z
+					local out_side = half.X - math.abs(q.X)
+					if out_front <= out_side then
+						forward = math.max(forward, out_front)
+					else
+						local need = if q.X < 0 then -out_side else out_side
+						if math.abs(need) > math.abs(side) then
+							side = need
+						end
+					end
+				end
+			end
+			if forward > 0 or side ~= 0 then
+				local shift = solid.cf:VectorToWorldSpace(V(side, 0, -forward))
+				total += shift
+				for i, point in points do
+					points[i] = point + shift
+				end
+			end
+		end
+		if total == Vector3.zero then
+			break
+		end
+		parts.node.cf += total
+	end
+end
+
+-- Задирает ствол вокруг затыльника: приклад стоит на месте, дуло прыгает вверх
+local BUTT = V(0, 0.02, 0.26)
+function Guns.climb(parts, angle: number)
+	parts.node.cf = parts.node.cf * CFrame.new(BUTT) * CFrame.Angles(angle, 0, 0) * CFrame.new(-BUTT)
+end
+
+function Guns.hand(parent, at: Vector3, skin: Color3, style: string, w: number?, d: number?)
+	local hand = Node.new(parent)
+	hand.cf = CFrame.new(at)
+	hand.skin = skin
+	Guns.reshape(hand, style, w, d)
+	return hand
+end
+
+-- Перекрасить кисть (скин персонажа)
+function Guns.tint(hand, color: Color3)
+	hand.skin = color
+	for _, child in hand.children do
+		child.color, child.base = color, color
+	end
+end
+
+-- Эффектная перезарядка: поверх обычного наклона оружие подкидывают, крутят и подбивают.
+-- Тайминг не меняется, всё посажено на доли той же перезарядки и на те же звуки.
+-- ключ: { доля, поворот (вверх, вбок, крен), сдвиг }
+local Z = Vector3.zero
+local FLOURISH = {
+	rifle = {
+		{ 0, Z, Z }, { 0.07, V(0.05, 0, -0.25), V(0, 0.01, 0) }, { 0.17, V(0.35, -0.15, -0.65), V(0.03, 0.06, 0.02) },
+		{ 0.23, V(0.5, 0.1, 0.5), V(0, 0.08, 0.02) }, { 0.28, V(0.3, 0.15, 0.3), V(0, 0.06, 0) },
+		{ 0.44, V(0.6, -0.1, -0.2), V(-0.02, 0.11, 0.02) }, { 0.61, V(0.4, 0, 0.1), V(0, 0.07, 0) },
+		{ 0.65, V(0.8, 0, 0.1), V(0, 0.14, 0.01) }, { 0.73, V(0.2, 0, -0.1), V(0, 0.04, 0) },
+		{ 0.80, V(0.2, 0.25, -0.55), V(0.02, 0.03, 0.04) }, { 0.86, V(0.2, 0.25, -0.55), V(0.02, 0.03, 0.05) },
+		{ 0.89, V(-0.18, -0.05, 0.25), V(0, -0.01, -0.07) }, { 0.95, V(0.07, 0, -0.06), Z }, { 1, Z, Z },
+	},
+	smg = {
+		{ 0, Z, Z }, { 0.06, Z, Z }, { 0.16, V(0.2, 0.2, -0.5), V(0, 0.02, 0.02) },
+		{ 0.24, V(0.75, 0.1, 0.2), V(0, 0.09, 0.04) }, { 0.30, V(0.95, 0.1, 0.4), V(0, 0.11, 0.05) },
+		{ 0.42, V(0.45, -0.2, -0.4), V(0, 0.06, 0) }, { 0.60, V(0.4, -0.1, -0.2), V(0, 0.06, 0) },
+		{ 0.64, V(0.75, 0, -0.05), V(0, 0.12, 0) }, { 0.72, V(0.3, 0.05, 0.1), V(0, 0.05, 0) },
+		{ 0.78, V(0.25, 0.1, 0.5), V(0, 0.04, 0) }, { 0.81, V(-0.12, -0.1, -0.4), V(0, -0.01, -0.05) },
+		{ 0.90, V(0.08, 0, 0.08), Z }, { 1, Z, Z },
+	},
+	revolver = {
+		{ 0, Z, Z }, { 0.08, V(0.1, 0, -0.5), Z }, { 0.15, V(0.3, 0, -0.95), V(0, 0.04, 0.03) },
+		{ 0.19, V(0.75, 0, 0.35), V(0, 0.09, 0.03) }, { 0.40, V(0.35, 0, 0), V(0, 0.06, 0.02) },
+		{ 0.54, V(0.5, 0, 0.35), V(0, 0.07, 0.02) }, { 0.62, V(0.8, 0, 0.3), V(0, 0.13, 0.02) },
+		{ 0.70, V(0.3, 0, 0.1), V(0, 0.05, 0.02) }, { 0.84, V(0.35, 0.2, -0.45), V(0, 0.04, 0.05) },
+		{ 0.91, V(-0.22, 0, 0.1), V(0, 0, -0.06) }, { 1, Z, Z },
+	},
+	lmg = {
+		{ 0, Z, Z }, { 0.06, V(0.05, 0, -0.15), Z }, { 0.20, V(0.25, 0.1, -0.45), V(0, 0.04, 0) },
+		{ 0.25, V(0.4, 0.1, 0.3), V(0, 0.07, 0.02) }, { 0.44, V(0.3, -0.1, -0.2), V(0, 0.05, 0) },
+		{ 0.56, V(0.55, 0, 0.1), V(0, 0.1, 0) }, { 0.62, V(0.15, 0, -0.1), V(0, 0.04, 0) },
+		{ 0.79, V(0.3, 0, -0.1), V(0, 0.06, 0) }, { 0.82, V(-0.12, 0, 0), V(0, -0.04, 0) },
+		{ 0.89, V(0.15, 0.2, -0.4), V(0, 0.02, 0.03) }, { 0.93, V(-0.14, -0.05, 0.2), V(0, 0, -0.08) }, { 1, Z, Z },
+	},
+	sniper = {
+		{ 0, Z, Z }, { 0.05, V(0.1, 0, -0.25), Z }, { 0.11, V(0.35, 0.1, -0.65), V(0, 0.06, 0.02) },
+		{ 0.30, V(0.45, 0, -0.5), V(0, 0.08, 0) }, { 0.42, V(0.3, 0, -0.45), V(0, 0.06, 0) },
+		{ 0.45, V(0.5, 0, -0.45), V(0, 0.04, 0) }, { 0.52, V(0.3, 0, -0.45), V(0, 0.06, 0) },
+		{ 0.55, V(0.52, 0, -0.45), V(0, 0.04, 0) }, { 0.62, V(0.3, 0, -0.45), V(0, 0.06, 0) },
+		{ 0.65, V(0.55, 0, -0.45), V(0, 0.03, 0) }, { 0.71, V(0.3, 0, -0.3), V(0, 0.06, 0) },
+		{ 0.76, V(0.75, 0.2, 0.35), V(0, 0.11, 0.04) }, { 0.84, V(0.2, 0.1, -0.4), V(0, 0.04, 0) },
+		{ 0.92, V(-0.14, 0, 0.2), V(0, 0, -0.07) }, { 1, Z, Z },
+	},
+	-- дробовик заряжают по патрону: доли здесь от всей перезарядки
+	shotgun = {
+		{ 0, Z, Z }, { 0.08, V(0.3, 0, -0.55), V(0, 0.05, 0) }, { 0.45, V(0.22, 0, -0.45), V(0, 0.05, 0) },
+		{ 0.80, V(0.28, 0, -0.55), V(0, 0.06, 0) }, { 0.90, V(0.6, 0.1, 0.55), V(0, 0.1, 0.02) },
+		{ 0.96, V(-0.14, 0, -0.1), V(0, 0, -0.05) }, { 1, Z, Z },
+	},
+}
+-- куда улетает пустой магазин: вправо, вверх, назад; и как крутится
+Guns.TOSS = {
+	rifle = { V(-2.6, 2.6, 0.6), V(3, 7, 15) },
+	smg = { V(-1.1, 3.8, 2.0), V(17, 3, 5) },
+	revolver = { V(2.0, 2.1, 0.4), V(12, 4, -14) },
+	lmg = { V(-2.0, 1.7, 0.3), V(5, 6, 9) },
+}
+-- на какой доле перезарядки его откидывают и когда в руке уже новый
+Guns.DROP_AT = { rifle = { 0.28, 0.45 }, smg = { 0.30, 0.48 }, revolver = { 0.19, 0.42 }, lmg = { 0.25, 0.48 } }
+
+-- Поворот и сдвиг на доле t; третьим числом прокрутка пистолета на пальце
+function Guns.flourish(kind: string, t: number): (Vector3, Vector3, number)
+	local list = FLOURISH[kind]
+	local twirl = 0
+	if kind == "revolver" then
+		local k = Mathx.smoothstep(0.21, 0.41, t)
+		twirl = if k < 1 then -2 * math.pi * k else 0
+	end
+	if not list or t <= 0 then
+		return Z, Z, twirl
+	end
+	for i = 2, #list do
+		if t <= list[i][1] then
+			local a, b = list[i - 1], list[i]
+			local k = Mathx.smoothstep(a[1], b[1], t)
+			return a[2]:Lerp(b[2], k), a[3]:Lerp(b[3], k), twirl
+		end
+	end
+	return Z, Z, twirl
+end
+
+-- Пистолет прокручивают на пальце: крутится ствол, а кисти остаются на месте
+local TWIRL_AT = V(0, -0.075, 0.04)
+-- выдвижной щит: раскрывается из середины, k 0..1
+function Guns.deploy(plate, k: number)
+	plate.visible = k > 0.03
+	plate.scale = Vector3.new(math.max(k, 0.01), math.max(k, 0.01), 1)
+end
+
+function Guns.twirl(parts, angle: number)
+	local turn = CFrame.new(TWIRL_AT) * CFrame.Angles(angle, 0, 0) * CFrame.new(-TWIRL_AT)
+	local back = turn:Inverse()
+	parts.node.cf = parts.node.cf * turn
+	parts.left_hand.cf = back * parts.left_hand.cf
+	if parts.right_hand then
+		parts.right_hand.cf = back * parts.right_hand.cf
+	end
+end
+
+-- Шприц стимулятора ------------------------------------------------------------
+-- Игла смотрит по +X, кулак держит его за задний конец (начало координат)
+Guns.INJECT_TIME = 0.55 -- вся анимация
+Guns.INJECT_AT = 0.22 -- на этой секунде игла входит: отсюда и ускорение
+Guns.INJECT_TOSS = 0.43 -- пустой шприц выбрасывают
+
+local NECK = V(-0.06, 0.535, -0.015) -- левый бок шеи, в координатах корпуса
+local STAB = V(1, 0.03, 0.06).Unit
+
+function Guns.syringe(parent)
+	local node = Node.new(parent)
+	node.nohit = true
+	local steel, white = C(0.6, 0.63, 0.68), C(0.92, 0.94, 0.97)
+	local purple = C(0.74, 0.28, 1.0)
+	local barrel = box(node, V(0.15, 0.064, 0.064), V(0.095, 0, 0), white)
+	barrel.alpha = 0.62
+	local liquid = box(node, V(0.13, 0.042, 0.042), V(0.1, 0, 0), purple)
+	liquid.material = Enum.Material.Neon
+	box(node, V(0.016, 0.1, 0.034), V(0.016, 0, 0), white)
+	box(node, V(0.028, 0.04, 0.04), V(0.182, 0, 0), steel)
+	box(node, V(0.062, 0.012, 0.012), V(0.226, 0, 0), white)
+	local rod = box(node, V(0.08, 0.02, 0.02), V(-0.09, 0, 0), steel)
+	local thumb = box(node, V(0.02, 0.058, 0.058), V(-0.135, 0, 0), purple)
+	node.visible = false
+	return { node = node, liquid = liquid, rod = rod, thumb = thumb }
+end
+
+-- push: насколько вдавлен поршень, жидкости остаётся всё меньше
+function Guns.syringe_push(syringe, push: number)
+	local length = 0.13 * (1 - 0.93 * push)
+	syringe.liquid.size = V(length, 0.042, 0.042)
+	syringe.liquid.cf = CFrame.new(0.165 - length / 2, 0, 0)
+	syringe.rod.cf = CFrame.new(-0.09 + 0.05 * push, 0, 0)
+	syringe.thumb.cf = CFrame.new(-0.135 + 0.05 * push, 0, 0)
+end
+
+local function along(t: number, list): Vector3
+	for i = 2, #list do
+		if t <= list[i][1] then
+			return list[i - 1][2]:Lerp(list[i][2], Mathx.smoothstep(list[i - 1][1], list[i][1], t))
+		end
+	end
+	return list[#list][2]
+end
+
+-- Укол на t-й секунде. rest: откуда ушла левая кисть и куда вернётся
+-- Отдаёт: где кисть, как повёрнут шприц, поршень, виден ли он, наклон головы
+function Guns.inject_pose(t: number, rest: Vector3): (Vector3, CFrame, number, boolean, number)
+	local jab = NECK - STAB * 0.232
+	local ready = jab - STAB * 0.2 + V(-0.02, 0.02, -0.08)
+	local hand = along(t, {
+		{ 0, rest }, { 0.07, V(-0.24, 0.07, -0.18) }, { 0.15, ready }, { 0.18, ready - STAB * 0.03 },
+		{ Guns.INJECT_AT, jab }, { 0.38, jab }, { Guns.INJECT_TOSS, jab - STAB * 0.17 + V(-0.02, 0, -0.05) },
+		{ Guns.INJECT_TIME, rest },
+	})
+	local aim = along(t, {
+		{ 0, V(0.2, 0.9, -0.4) }, { 0.07, V(0.3, 0.9, -0.3) }, { 0.14, STAB }, { Guns.INJECT_TOSS, STAB },
+		{ 0.5, V(0.2, 0.9, -0.4) },
+	}).Unit
+	local side = aim:Cross(Vector3.yAxis).Unit
+	local turn = CFrame.fromMatrix(hand, aim, side:Cross(aim), side)
+	local push = Mathx.smoothstep(Guns.INJECT_AT + 0.02, 0.37, t)
+	local shown = t >= 0.05 and t < Guns.INJECT_TOSS
+	local tilt = Mathx.smoothstep(0.07, Guns.INJECT_AT, t) * (1 - Mathx.smoothstep(0.37, 0.5, t))
+	return hand, turn, push, shown, tilt
+end
+
+function Guns.rifle(parent, skin: Color3)
+	local node = Node.new(parent)
+	local dark = C(0.12, 0.12, 0.14)
+	box(node, V(0.11, 0.15, 0.55), Vector3.zero, dark)
+	local barrel = box(node, V(0.05, 0.05, 0.35), V(0, 0.03, -0.45), dark)
+	local rifle_stock = box(node, V(0.08, 0.12, 0.22), V(0, -0.03, 0.36), dark, "wood")
+	box(node, V(0.114, 0.022, 0.34), V(0, 0.03, -0.04), dark, "accent")
+	-- цевьё с прорезями, планка сверху, мушка и целик
+	box(node, V(0.082, 0.086, 0.19), V(0, 0.02, -0.37), dark, "wood")
+	for i = 0, 2 do
+		box(node, V(0.086, 0.016, 0.03), V(0, 0.02, -0.31 - i * 0.055), dark)
+	end
+	box(node, V(0.054, 0.012, 0.4), V(0, 0.08, -0.01), dark)
+	local nose = {
+		box(node, V(0.014, 0.05, 0.016), V(0, 0.078, -0.585), dark),
+		box(node, V(0.032, 0.018, 0.028), V(0, 0.05, -0.585), dark, "accent"),
+	}
+	box(node, V(0.042, 0.028, 0.022), V(0, 0.098, 0.19), dark, "accent")
+	table.insert(nose, box(node, V(0.062, 0.062, 0.03), V(0, 0.03, -0.612), dark, "accent"))
+	-- пистолетная рукоять и скоба спуска
+	local pistol = box(node, V(0.05, 0.12, 0.062), V(0, -0.118, 0.155), dark, "wood")
+	pistol.cf = pistol.cf * Mathx.rotX(-0.3)
+	box(node, V(0.018, 0.014, 0.09), V(0, -0.108, 0.08), dark)
+	box(node, V(0.018, 0.038, 0.012), V(0, -0.09, 0.04), dark)
+	box(node, V(0.012, 0.032, 0.012), V(0, -0.084, 0.09), dark, "accent")
+	local right = Guns.hand(node, Guns.RIGHT_HAND, skin, "trigger", 0.025, -0.038)
+	return {
+		node = node,
+		mag = box(node, V(0.07, 0.24, 0.11), Guns.MAG_POS, dark),
+		handle = box(node, V(0.05, 0.035, 0.05), Guns.HANDLE_POS, dark, "accent"),
+		left_hand = Guns.hand(node, Guns.LEFT_HAND, skin, "under", 0.055, 0.005),
+		left_style = { "under", 0.055, 0.005 },
+		right_hand = right,
+		mag_pos = Guns.MAG_POS, handle_pos = Guns.HANDLE_POS, left_rest = Guns.LEFT_HAND, muzzle = Guns.MUZZLE,
+		right_rest = Guns.RIGHT_HAND, port = V(0.07, 0.05, 0.02),
+		mag_size_block = V(0.07, 0.24, 0.11), stock = { rifle_stock }, barrel = barrel, nose = nose,
+	}
+end
+
+function Guns.shotgun(parent, skin: Color3)
+	local node = Node.new(parent)
+	local steel = C(0.16, 0.16, 0.18)
+	local wood = C(0.45, 0.24, 0.1)
+	local gold = C(0.95, 0.68, 0.15)
+	box(node, V(0.115, 0.14, 0.3), Vector3.zero, steel)
+	box(node, V(0.12, 0.045, 0.22), V(0, 0.01, 0), gold, "accent")
+	local barrel = box(node, V(0.07, 0.07, 0.6), V(0, 0.04, -0.44), steel)
+	box(node, V(0.05, 0.05, 0.48), V(0, -0.035, -0.38), steel)
+	local nose = {
+		box(node, V(0.095, 0.095, 0.05), V(0, 0.04, -0.72), gold, "accent"),
+		box(node, V(0.02, 0.035, 0.03), V(0, 0.095, -0.72), gold, "accent"),
+	}
+	local stock = box(node, V(0.085, 0.13, 0.24), V(0, -0.05, 0.25), wood, "wood")
+	stock.cf = stock.cf * Mathx.rotX(-0.18)
+	box(node, V(0.07, 0.11, 0.08), V(0, -0.09, 0.12), wood, "wood")
+	local right = Guns.hand(node, Guns.RIGHT_HAND, skin, "trigger", 0.035, -0.066)
+	local shell = box(node, V(0.05, 0.05, 0.1), Vector3.zero, C(0.8, 0.1, 0.08), "shell")
+	shell.visible = false
+	return {
+		node = node,
+		pump = box(node, V(0.105, 0.095, 0.19), Guns.PUMP_POS, wood, "wood"),
+		left_hand = Guns.hand(node, Guns.PUMP_HAND, skin, "under", 0.0525, 0.047),
+		left_style = { "under", 0.0525, 0.047 },
+		right_hand = right,
+		shell = shell,
+		left_rest = Guns.PUMP_HAND, right_rest = Guns.RIGHT_HAND, muzzle = Guns.SG_MUZZLE, stock = { stock },
+		barrel = barrel, nose = nose,
+	}
+end
+
+-- Остальные пушки: у каждой свои места магазина, рукоятки затвора, рук, дула и выброса гильз
+local function finish(parts, node, mag_at: Vector3, mag_size: Vector3, mag_color: Color3, handle_at: Vector3, left_at: Vector3, right_at: Vector3, muzzle: Vector3, skin: Color3, hands)
+	parts.node = node
+	parts.mag = box(node, mag_size, mag_at, mag_color)
+	parts.handle = parts.handle or box(node, V(0.05, 0.035, 0.05), handle_at, mag_color, "accent")
+	parts.left_style = hands.left
+	parts.left_hand = Guns.hand(node, left_at, skin, table.unpack(hands.left))
+	parts.right_hand = Guns.hand(node, right_at, skin, table.unpack(hands.right))
+	parts.mag_pos, parts.handle_pos, parts.left_rest, parts.muzzle = mag_at, handle_at, left_at, muzzle
+	parts.right_rest = right_at
+	parts.mag_size_block = mag_size
+	return parts
+end
+
+-- Группа блоков, которая двигается целиком: затвор, крышка
+local function group(parent, at: Vector3)
+	local node = Node.new(parent)
+	node.cf = CFrame.new(at)
+	return node
+end
+
+function Guns.smg(parent, skin: Color3)
+	local node = Node.new(parent)
+	local dark = C(0.1, 0.11, 0.12)
+	local green = C(0.25, 0.75, 0.35)
+	box(node, V(0.092, 0.12, 0.32), V(0, 0.0, 0.01), dark)
+	box(node, V(0.07, 0.05, 0.3), V(0, 0.075, -0.01), dark)
+	box(node, V(0.075, 0.085, 0.14), V(0, -0.005, -0.22), dark, "wood")
+	local barrel = box(node, V(0.034, 0.034, 0.11), V(0, 0.02, -0.34), dark)
+	local nose = { box(node, V(0.05, 0.05, 0.03), V(0, 0.02, -0.4), green, "accent") }
+	box(node, V(0.096, 0.02, 0.25), V(0, 0.04, 0.01), green, "accent")
+	box(node, V(0.014, 0.04, 0.014), V(0, 0.12, -0.14), dark)
+	box(node, V(0.05, 0.03, 0.03), V(0, 0.11, 0.11), dark)
+	local wire = {
+		box(node, V(0.018, 0.018, 0.2), V(-0.03, 0.02, 0.26), dark),
+		box(node, V(0.018, 0.018, 0.2), V(0.03, 0.02, 0.26), dark),
+		box(node, V(0.085, 0.11, 0.028), V(0, -0.02, 0.37), dark),
+	}
+	local grip = box(node, V(0.05, 0.11, 0.06), V(0, -0.1, 0.11), dark, "wood")
+	grip.cf = grip.cf * Mathx.rotX(-0.25)
+	box(node, V(0.018, 0.012, 0.08), V(0, -0.095, 0.04), dark)
+	box(node, V(0.018, 0.04, 0.012), V(0, -0.072, 0.004), dark)
+	return finish({ port = V(0.06, 0.04, -0.02), stock = wire, barrel = barrel, nose = nose }, node, V(0, -0.19, -0.075), V(0.05, 0.27, 0.075), dark,
+		V(-0.06, 0.07, -0.13), V(0, -0.08, -0.22), V(0, -0.11, 0.13), V(0, 0.02, -0.43), skin,
+		{ left = { "under", 0.0375, 0.032 }, right = { "trigger", 0.025, -0.048 } })
+end
+
+-- Desert Eagle: толстый затвор, треугольный ствол, большая рукоятка
+-- Desert Eagle: массивный неподвижный ствол с треугольным верхом и планкой,
+-- сзади отдельный затвор с насечками, курок, квадратная скоба и толстая рукоятка
+-- Desert Eagle. Узнаётся по силуэту: длинный неподвижный ствол с треугольной крышей выступает
+-- над короткой рамой, позади затвор с косой насечкой и курком, большая квадратная скоба.
+-- Светлый верх и чёрный низ, чтобы всё это читалось и со спины, и издали
+function Guns.revolver(parent, skin: Color3)
+	local node = Node.new(parent)
+	local silver = C(0.66, 0.68, 0.73)
+	local light = C(0.86, 0.88, 0.92)
+	local shade = C(0.42, 0.44, 0.5)
+	local frame = C(0.13, 0.13, 0.15)
+	local rubber = C(0.07, 0.07, 0.08)
+	local dark = C(0.03, 0.03, 0.04)
+	local gold = C(0.95, 0.68, 0.15)
+
+	-- ствол: скошенные щёки дают тот самый треугольный профиль
+	box(node, V(0.076, 0.052, 0.21), V(0, 0.051, -0.165), silver)
+	for _, x in { -1, 1 } do
+		local cheek = box(node, V(0.03, 0.034, 0.21), V(0.022 * x, 0.085, -0.165), light)
+		cheek.cf = cheek.cf * Mathx.rotZ(0.62 * x)
+		box(node, V(0.004, 0.012, 0.14), V(0.039 * x, 0.047, -0.165), dark)
+	end
+	-- планка с зубьями, высокая мушка
+	box(node, V(0.026, 0.016, 0.21), V(0, 0.101, -0.165), shade)
+	for i = 0, 3 do
+		box(node, V(0.034, 0.008, 0.012), V(0, 0.111, -0.195 + i * 0.03), dark)
+	end
+	box(node, V(0.014, 0.032, 0.03), V(0, 0.123, -0.25), dark)
+	box(node, V(0.012, 0.01, 0.006), V(0, 0.136, -0.233), gold, "accent")
+	-- дульный срез: крупный канал и газоотвод под ним
+	box(node, V(0.082, 0.096, 0.018), V(0, 0.064, -0.275), silver)
+	box(node, V(0.036, 0.036, 0.006), V(0, 0.072, -0.286), dark)
+	box(node, V(0.024, 0.014, 0.006), V(0, 0.033, -0.286), dark)
+	-- патронник виден, когда затвор отъезжает
+	box(node, V(0.044, 0.044, 0.1), V(0, 0.054, -0.005), shade)
+
+	-- рама короче ствола, спереди скошена
+	box(node, V(0.066, 0.036, 0.17), V(0, 0.008, -0.13), frame, "wood")
+	local chin = box(node, V(0.064, 0.03, 0.032), V(0, 0.015, -0.217), frame, "wood")
+	chin.cf = chin.cf * Mathx.rotX(-0.75)
+	box(node, V(0.07, 0.044, 0.19), V(0, -0.002, 0.042), frame, "wood")
+	box(node, V(0.07, 0.008, 0.08), V(0, 0.008, -0.13), gold, "accent")
+	-- большая квадратная скоба с крючком
+	box(node, V(0.022, 0.014, 0.1), V(0, -0.082, -0.024), frame, "wood")
+	box(node, V(0.022, 0.062, 0.016), V(0, -0.05, -0.07), frame, "wood")
+	local trigger = box(node, V(0.014, 0.044, 0.014), V(0, -0.044, -0.014), gold, "accent")
+	trigger.cf = trigger.cf * Mathx.rotX(0.3)
+
+	-- рукоятка с наклоном назад, накладки и медальон
+	local grip = box(node, V(0.062, 0.175, 0.092), V(0, -0.098, 0.078), frame, "wood")
+	grip.cf = grip.cf * Mathx.rotX(-0.26)
+	local panel = box(node, V(0.072, 0.13, 0.068), V(0, -0.104, 0.08), rubber, "mod")
+	panel.cf = panel.cf * Mathx.rotX(-0.26)
+	local medal = box(node, V(0.078, 0.022, 0.022), V(0, -0.08, 0.074), gold, "accent")
+	medal.cf = medal.cf * Mathx.rotX(-0.26)
+	-- хвостовик рамы под курком
+	box(node, V(0.046, 0.018, 0.052), V(0, -0.008, 0.152), frame, "wood")
+
+	-- затвор: ходит назад при выстреле, курок едет вместе с ним
+	local slide = group(node, V(0, 0.055, 0.045))
+	box(slide, V(0.082, 0.064, 0.21), Vector3.zero, silver)
+	box(slide, V(0.05, 0.024, 0.21), V(0, 0.042, 0), light)
+	for i = 0, 3 do
+		local cut = box(slide, V(0.086, 0.056, 0.008), V(0, -0.002, 0.032 + i * 0.019), dark)
+		cut.cf = cut.cf * Mathx.rotX(0.42)
+	end
+	box(slide, V(0.004, 0.028, 0.062), V(0.042, 0.016, -0.05), dark)
+	-- целик с прорезью: в неё видно мушку
+	for _, x in { -0.019, 0.019 } do
+		box(slide, V(0.018, 0.026, 0.022), V(x, 0.066, 0.086), dark)
+	end
+	local hammer = box(slide, V(0.024, 0.05, 0.024), V(0, 0.022, 0.114), dark)
+	hammer.cf = hammer.cf * Mathx.rotX(0.5)
+
+	local parts = { slide = slide, slide_pos = V(0, 0.055, 0.045), port = V(0.06, 0.095, 0.0) }
+	parts.handle = box(node, V(0.001, 0.001, 0.001), V(0, 0.055, 0.045), dark)
+	finish(parts, node, V(0, -0.104, 0.08), V(0.046, 0.158, 0.062), dark,
+		V(0, 0.055, 0.045), V(-0.032, -0.15, 0.108), V(0.006, -0.112, 0.116), V(0, 0.072, -0.29), skin,
+		{ left = { "cup" }, right = { "trigger", 0.028, -0.082 } })
+	-- пятка магазина ездит вместе с ним: видно, что выбросил и вставил
+	box(parts.mag, V(0.068, 0.02, 0.1), V(0, -0.089, 0.004), silver)
+	return parts
+end
+
+function Guns.lmg(parent, skin: Color3)
+	local node = Node.new(parent)
+	local dark = C(0.13, 0.14, 0.12)
+	local olive = C(0.33, 0.37, 0.2)
+	local brass = C(0.83, 0.64, 0.24)
+	box(node, V(0.13, 0.14, 0.46), V(0, -0.015, 0.02), olive)
+	box(node, V(0.072, 0.072, 0.45), V(0, 0.02, -0.43), dark)
+	local barrel = box(node, V(0.042, 0.042, 0.2), V(0, 0.02, -0.73), dark)
+	local nose = { box(node, V(0.085, 0.085, 0.07), V(0, 0.02, -0.83), dark, "accent") }
+	box(node, V(0.11, 0.1, 0.24), V(0, -0.01, -0.33), olive, "accent")
+	box(node, V(0.025, 0.2, 0.03), V(-0.06, -0.11, -0.66), dark)
+	box(node, V(0.025, 0.2, 0.03), V(0.06, -0.11, -0.66), dark)
+	local lmg_stock = {
+		box(node, V(0.09, 0.13, 0.26), V(0, -0.035, 0.37), dark, "wood"),
+		box(node, V(0.094, 0.15, 0.03), V(0, -0.035, 0.5), dark),
+	}
+	box(node, V(0.035, 0.035, 0.2), V(0, 0.16, -0.3), dark)
+	box(node, V(0.03, 0.08, 0.03), V(0, 0.11, -0.39), dark)
+	local grip = box(node, V(0.055, 0.12, 0.07), V(0, -0.13, 0.15), dark, "wood")
+	grip.cf = grip.cf * Mathx.rotX(-0.25)
+	local cover = group(node, V(0, 0.065, 0.2))
+	box(cover, V(0.136, 0.04, 0.27), V(0, 0, -0.135), olive)
+	box(cover, V(0.06, 0.028, 0.2), V(0, 0.032, -0.14), dark, "accent")
+	local belt = group(node, V(-0.07, 0.02, -0.07))
+	for i = 0, 4 do
+		box(belt, V(0.028, 0.022, 0.085), V(-0.006 - 0.01 * math.sin(i * 0.8), 0.02 - i * 0.036, 0), brass, "shell")
+	end
+	return finish({ cover = cover, cover_pos = V(0, 0.065, 0.2), belt = belt, port = V(0.08, 0.0, 0.0), stock = lmg_stock,
+		barrel = barrel, nose = nose }, node,
+		V(-0.035, -0.19, -0.07), V(0.17, 0.19, 0.17), C(0.28, 0.32, 0.17),
+		V(0.085, 0.01, 0.06), V(0, -0.11, -0.3), V(0, -0.135, 0.17), V(0, 0.02, -0.87), skin,
+		{ left = { "under", 0.055, 0.05 }, right = { "trigger", 0.028, -0.055 } })
+end
+
+-- Kar98k: длинное дерево, открытый прицел и поворотный затвор
+function Guns.sniper(parent, skin: Color3)
+	local node = Node.new(parent)
+	local metal = C(0.13, 0.13, 0.14)
+	local wood = C(0.45, 0.25, 0.11)
+	local dark_wood = C(0.34, 0.18, 0.08)
+	local brass = C(0.85, 0.66, 0.26)
+	box(node, V(0.074, 0.092, 0.26), V(0, -0.008, 0.04), dark_wood, "wood")
+	box(node, V(0.066, 0.07, 0.52), V(0, -0.012, -0.34), wood, "wood")
+	box(node, V(0.05, 0.028, 0.4), V(0, 0.034, -0.34), dark_wood, "wood")
+	box(node, V(0.03, 0.03, 0.56), V(0, 0.038, -0.82), metal)
+	box(node, V(0.076, 0.09, 0.028), V(0, 0.0, -0.44), metal, "accent")
+	box(node, V(0.074, 0.084, 0.022), V(0, -0.004, -0.59), metal, "accent")
+	box(node, V(0.05, 0.036, 0.22), V(0, 0.054, 0.04), metal)
+	box(node, V(0.04, 0.026, 0.075), V(0, 0.072, -0.14), metal)
+	box(node, V(0.012, 0.022, 0.012), V(-0.012, 0.094, -0.11), metal)
+	box(node, V(0.012, 0.022, 0.012), V(0.012, 0.094, -0.11), metal)
+	box(node, V(0.009, 0.042, 0.012), V(0, 0.076, -1.07), metal)
+	box(node, V(0.012, 0.05, 0.022), V(-0.02, 0.078, -1.07), metal)
+	box(node, V(0.012, 0.05, 0.022), V(0.02, 0.078, -1.07), metal)
+	box(node, V(0.018, 0.012, 0.09), V(0, -0.082, 0.07), metal)
+	box(node, V(0.014, 0.03, 0.012), V(0, -0.064, 0.075), metal)
+	local neck = box(node, V(0.066, 0.085, 0.14), V(0, -0.045, 0.21), wood, "wood")
+	neck.cf = neck.cf * Mathx.rotX(-0.32)
+	local butt = box(node, V(0.072, 0.135, 0.26), V(0, -0.078, 0.39), wood, "wood")
+	butt.cf = butt.cf * Mathx.rotX(-0.08)
+	local plate = box(node, V(0.076, 0.145, 0.022), V(0, -0.089, 0.525), metal)
+	local bolt = group(node, V(0, 0.05, 0.08))
+	box(bolt, V(0.075, 0.018, 0.018), V(0.056, -0.004, 0), metal)
+	box(bolt, V(0.034, 0.034, 0.034), V(0.098, -0.014, 0), metal, "accent")
+	box(bolt, V(0.03, 0.03, 0.05), V(0, 0.006, 0.075), metal)
+	local clip = group(node, V(0, 0.13, 0.02))
+	box(clip, V(0.022, 0.015, 0.085), V(0, 0.05, 0), metal)
+	for i = 0, 3 do
+		box(clip, V(0.016, 0.022, 0.08), V(0, 0.03 - i * 0.024, 0), brass, "shell")
+	end
+	clip.visible = false
+	local parts = { bolt = bolt, bolt_pos = V(0, 0.05, 0.08), clip = clip, clip_pos = V(0, 0.13, 0.02), port = V(0.05, 0.08, 0.04),
+		stock = { butt, plate } }
+	parts.handle = box(node, V(0.001, 0.001, 0.001), V(0, 0.038, 0.08), metal)
+	return finish(parts, node, V(0, -0.02, 0.02), V(0.04, 0.03, 0.12), metal,
+		V(0, 0.038, 0.08), V(0, -0.085, -0.28), V(0, -0.095, 0.2), V(0, 0.038, -1.11), skin,
+		{ left = { "under", 0.033, 0.038 }, right = { "under", 0.033, 0.008 } })
+end
+
+-- Обвесы ---------------------------------------------------------------------
+
+local RED = C(1.0, 0.08, 0.05)
+local BLACKOUT = C(0.07, 0.07, 0.08)
+local TAPE = C(0.82, 0.62, 0.16)
+local RUBBER = C(0.1, 0.09, 0.09)
+local BEAM_RANGE = 40.0
+
+-- места крепления на каждом стволе, в его координатах (вперёд это -Z)
+local ANCHORS = {
+	rifle = { top = V(0, 0.078, -0.02), tip = V(0, 0.03, -0.625), grip = V(0, -0.045, -0.34), hand = V(0, -0.085, -0.34),
+		laser = V(-0.072, 0.02, -0.22) },
+	shotgun = { top = V(0, 0.072, 0.02), tip = V(0, 0.04, -0.745), laser = V(-0.064, 0.0, -0.5), tube = V(0, -0.035, -0.62) },
+	smg = { top = V(0, 0.102, 0.0), tip = V(0, 0.02, -0.415), grip = V(0, -0.088, -0.24), hand = V(0, -0.12, -0.24),
+		laser = V(-0.058, 0.0, -0.21) },
+	revolver = { tip = V(0, 0.072, -0.286), laser = V(0, -0.03, -0.17) },
+	lmg = { tip = V(0, 0.02, -0.865), grip = V(0, -0.11, -0.39), hand = V(0, -0.14, -0.39), laser = V(-0.075, 0.0, -0.33) },
+	sniper = { tip = V(0, 0.038, -1.1), laser = V(-0.055, 0.0, -0.44) },
+}
+
+-- Куда встать руке с обвесом и где дуло. Снимает прошлые обвесы
+local function strip(parts)
+	for _, node in parts.added or {} do
+		node:remove()
+	end
+	for _, node in parts.hidden or {} do
+		node.visible = true
+	end
+	parts.added, parts.hidden, parts.beam, parts.emitter = {}, {}, nil, nil
+	parts.base = parts.base or { muzzle = parts.muzzle, left = parts.left_rest, mag = parts.mag_size_block }
+	parts.muzzle, parts.left_rest, parts.mag_size_block = parts.base.muzzle, parts.base.left, parts.base.mag
+end
+
+function Guns.attach(parts, gun: string, equipped)
+	strip(parts)
+	local at = ANCHORS[gun]
+	local node = parts.node
+	local function add(parent, size: Vector3, pos: Vector3, color: Color3, role: string?)
+		local block = box(parent, size, pos, color, role or "metal")
+		table.insert(parts.added, block)
+		return block
+	end
+	local function neon(parent, size: Vector3, pos: Vector3, color: Color3, alpha: number?)
+		-- роль glass: скин такие блоки не перекрашивает
+		local block = add(parent, size, pos, color, "glass")
+		block.material = Enum.Material.Neon
+		block.alpha = alpha or 0
+		return block
+	end
+
+	-- прицел: у пулемёта стоит на крышке и ездит с ней, у дигла на планке ствола
+	local sight = equipped.sight
+	if sight then
+		local parent, top = node, at.top
+		if gun == "lmg" then
+			-- на крышке пулемёта прицел стоит на подставке: иначе его закрывает ручка для переноски
+			parent, top = parts.cover, V(0, 0.095, -0.13)
+			add(parent, V(0.034, 0.052, 0.07), V(0, 0.069, -0.13), BLACKOUT)
+		elseif gun == "revolver" then
+			top = V(0, 0.109, -0.13)
+		end
+		if sight == "reddot" then
+			add(parent, V(0.044, 0.014, 0.075), top + V(0, 0.007, 0), BLACKOUT)
+			for _, x in { -0.026, 0.026 } do
+				add(parent, V(0.008, 0.052, 0.018), top + V(x, 0.038, -0.02), BLACKOUT)
+			end
+			add(parent, V(0.06, 0.01, 0.018), top + V(0, 0.068, -0.02), BLACKOUT, "accent")
+			local lens = add(parent, V(0.044, 0.044, 0.004), top + V(0, 0.04, -0.02), C(0.5, 0.75, 0.9), "glass")
+			lens.alpha = 0.75
+			neon(parent, V(0.0022, 0.0022, 0.002), top + V(0, 0.04, -0.016), RED)
+		else
+			local mid = top + V(0, 0.052, -0.01)
+			for _, z in { -0.05, 0.05 } do
+				add(parent, V(0.022, 0.034, 0.022), top + V(0, 0.016, z - 0.01), BLACKOUT)
+			end
+			add(parent, V(0.05, 0.05, 0.19), mid, BLACKOUT)
+			add(parent, V(0.068, 0.068, 0.045), mid + V(0, 0, -0.11), BLACKOUT, "accent")
+			add(parent, V(0.062, 0.062, 0.035), mid + V(0, 0, 0.11), BLACKOUT)
+			add(parent, V(0.026, 0.024, 0.026), mid + V(0, 0.036, 0), BLACKOUT, "accent")
+			neon(parent, V(0.046, 0.046, 0.003), mid + V(0, 0, -0.134), C(0.2, 0.85, 1.0), 0.35)
+		end
+	end
+
+	local muzzle = equipped.muzzle
+	if muzzle then
+		local tip = at.tip
+		local length = 0.0
+		if muzzle == "comp" then
+			length = 0.1
+			add(node, V(0.072, 0.066, 0.096), tip + V(0, 0, -0.05), BLACKOUT, "accent")
+			for _, z in { -0.03, -0.062 } do
+				add(node, V(0.076, 0.012, 0.012), tip + V(0, 0.034, z), RUBBER, "mod")
+			end
+		elseif muzzle == "silencer" then
+			length = 0.27
+			add(node, V(0.07, 0.07, 0.25), tip + V(0, 0, -0.13), BLACKOUT, "mod")
+			for _, z in { -0.03, -0.23 } do
+				add(node, V(0.078, 0.078, 0.02), tip + V(0, 0, z), RUBBER, "mod")
+			end
+		elseif muzzle == "longbarrel" then
+			-- тот же ствол, только длиннее: мушка и дульный срез уезжают на новый конец
+			length = 0.2
+			local barrel = parts.barrel
+			local thick = barrel.size.X
+			local from = barrel.cf.Position.Z - barrel.size.Z / 2 + 0.01
+			local to = tip.Z - length
+			add(node, V(thick, thick, from - to), V(0, tip.Y, (from + to) / 2), barrel.color, barrel.role)
+			for _, piece in parts.nose do
+				piece.visible = false
+				table.insert(parts.hidden, piece)
+				add(node, piece.size, piece.cf.Position + V(0, 0, -length), piece.color, piece.role)
+			end
+			add(node, V(thick * 1.3, thick * 1.3, 0.022), V(0, tip.Y, from - 0.03), BLACKOUT, "accent")
+		elseif muzzle == "choke" then
+			length = 0.085
+			add(node, V(0.098, 0.098, 0.05), tip + V(0, 0, -0.026), TAPE, "accent")
+			add(node, V(0.11, 0.11, 0.022), tip + V(0, 0, -0.064), BLACKOUT, "accent")
+		end
+		parts.muzzle = parts.base.muzzle + V(0, 0, -length)
+	end
+
+	local mag = equipped.mag
+	if mag == "extmag" then
+		if gun == "rifle" then
+			add(parts.mag, V(0.07, 0.11, 0.11), V(0, -0.175, 0), C(0.12, 0.12, 0.14))
+			add(parts.mag, V(0.078, 0.02, 0.118), V(0, -0.125, 0), TAPE, "accent")
+			parts.mag_size_block = V(0.07, 0.35, 0.11)
+		elseif gun == "smg" then
+			add(parts.mag, V(0.05, 0.11, 0.075), V(0, -0.19, 0), C(0.1, 0.11, 0.12))
+			add(parts.mag, V(0.058, 0.02, 0.083), V(0, -0.14, 0), TAPE, "accent")
+			parts.mag_size_block = V(0.05, 0.38, 0.075)
+		elseif gun == "revolver" then
+			add(parts.mag, V(0.044, 0.08, 0.06), V(0, -0.135, 0.004), C(0.09, 0.09, 0.1))
+			add(parts.mag, V(0.074, 0.02, 0.108), V(0, -0.18, 0.004), TAPE, "accent")
+			parts.mag_size_block = V(0.046, 0.25, 0.062)
+		elseif gun == "lmg" then
+			add(parts.mag, V(0.17, 0.09, 0.17), V(0, -0.14, 0), C(0.22, 0.26, 0.13))
+			add(parts.mag, V(0.178, 0.02, 0.178), V(0, -0.095, 0), TAPE, "accent")
+			parts.mag_size_block = V(0.17, 0.28, 0.17)
+		elseif gun == "shotgun" then
+			add(node, V(0.052, 0.052, 0.14), at.tube + V(0, 0, -0.07), C(0.16, 0.16, 0.18))
+			add(node, V(0.064, 0.064, 0.022), at.tube + V(0, 0, -0.14), TAPE, "accent")
+		elseif parts.ext then
+			-- новые стволы: удлинитель на тот же магазин (у парных на оба)
+			local size = parts.ext.size
+			for _, holder in parts.mags or { parts.mag } do
+				add(holder, size, parts.ext.at, C(0.13, 0.13, 0.15))
+				add(holder, V(size.X + 0.01, 0.018, size.Z + 0.01), parts.ext.at + V(0, size.Y * 0.5, 0), TAPE, "accent")
+			end
+			local base = parts.base.mag
+			parts.mag_size_block = V(base.X, base.Y + size.Y, base.Z)
+		else
+			-- Kar98k: пристёгнутый коробчатый магазин под затвором
+			add(node, V(0.048, 0.1, 0.11), V(0, -0.095, -0.02), BLACKOUT)
+			add(node, V(0.056, 0.018, 0.118), V(0, -0.15, -0.02), TAPE, "accent")
+		end
+	elseif mag == "quickmag" then
+		if gun == "rifle" or gun == "smg" then
+			local size = parts.base.mag
+			-- второй магазин, примотанный сбоку
+			add(parts.mag, size, V(size.X + 0.008, 0.03, 0), C(0.1, 0.1, 0.11))
+			add(parts.mag, V(size.X * 2 + 0.02, 0.04, size.Z + 0.012), V(size.X / 2 + 0.004, 0.02, 0), TAPE, "accent")
+		elseif gun == "revolver" then
+			add(parts.mag, V(0.078, 0.024, 0.11), V(0, -0.108, 0.004), TAPE, "accent")
+		elseif gun == "lmg" then
+			add(parts.mag, V(0.02, 0.035, 0.11), V(-0.096, 0.03, 0), TAPE, "accent")
+			add(parts.mag, V(0.05, 0.02, 0.03), V(0, 0.105, 0), TAPE, "accent")
+		elseif parts.ext then
+			for _, holder in parts.mags or { parts.mag } do
+				add(holder, V(parts.ext.size.X + 0.014, 0.024, parts.ext.size.Z + 0.014), parts.ext.at * 0.35, TAPE, "accent")
+			end
+		else
+			-- Kar98k: запасные обоймы на боку ствольной коробки
+			for i = 0, 2 do
+				add(node, V(0.012, 0.066, 0.022), V(0.043, -0.012, -0.005 + i * 0.05), C(0.85, 0.66, 0.26), "shell")
+			end
+			add(node, V(0.008, 0.026, 0.14), V(0.04, -0.034, 0.045), RUBBER, "mod")
+		end
+	end
+
+	local grip = equipped.grip
+	if parts.left_style then
+		if grip == "vgrip" then
+			Guns.reshape(parts.left_hand, "grip", 0.021, -0.024)
+		else
+			Guns.reshape(parts.left_hand, table.unpack(parts.left_style))
+		end
+	end
+	if grip == "vgrip" then
+		add(node, V(0.055, 0.02, 0.1), at.grip + V(0, 0.048, 0), BLACKOUT)
+		add(node, V(0.038, 0.1, 0.044), at.grip + V(0, -0.012, 0), BLACKOUT, "accent")
+		add(node, V(0.046, 0.016, 0.052), at.grip + V(0, -0.068, 0), RUBBER, "mod")
+		parts.left_rest = at.hand
+	elseif grip == "laser" then
+		local pos = at.laser
+		add(node, V(0.032, 0.036, 0.08), pos, BLACKOUT)
+		neon(node, V(0.016, 0.016, 0.008), pos + V(0, 0, -0.044), RED)
+		parts.emitter = pos + V(0, 0, -0.05)
+		parts.beam = neon(node, V(0.004, 0.004, 1), pos, RED, 0.55)
+		parts.beam.visible = false
+	end
+
+	local stock = equipped.stock
+	if stock == "lightstock" then
+		for _, block in parts.stock do
+			block.visible = false
+			table.insert(parts.hidden, block)
+		end
+		if gun == "rifle" or gun == "shotgun" or gun == "lmg" or gun == "sniper" or at.stock then
+			local front, back = 0.25, 0.47
+			local high, low = 0.015, -0.065
+			if at.stock then
+				front, back, high, low = table.unpack(at.stock)
+			elseif gun == "shotgun" then
+				front, back, high, low = 0.15, 0.38, -0.02, -0.092
+			elseif gun == "lmg" then
+				front, back, high, low = 0.24, 0.5, 0.0, -0.08
+			elseif gun == "sniper" then
+				front, back, high, low = 0.26, 0.52, -0.05, -0.115
+			end
+			local length = back - front
+			for _, y in { high, low } do
+				add(node, V(0.018, 0.018, length), V(0, y, front + length / 2), BLACKOUT, "accent")
+			end
+			add(node, V(0.066, high - low + 0.045, 0.022), V(0, (high + low) / 2, back), BLACKOUT)
+		else
+			add(node, V(0.02, 0.02, 0.15), V(0, 0.01, 0.23), BLACKOUT, "accent")
+			add(node, V(0.05, 0.075, 0.02), V(0, -0.012, 0.31), BLACKOUT)
+		end
+	elseif stock == "heavystock" then
+		if at.stock then
+			local _, back, high, low = table.unpack(at.stock)
+			add(node, V(0.074, 0.032, 0.15), V(0, high + 0.028, back - 0.13), BLACKOUT, "accent")
+			add(node, V(0.098, high - low + 0.085, 0.045), V(0, (high + low) / 2, back + 0.02), RUBBER, "mod")
+		elseif gun == "rifle" then
+			add(node, V(0.074, 0.034, 0.16), V(0, 0.045, 0.36), BLACKOUT, "accent")
+			add(node, V(0.096, 0.158, 0.045), V(0, -0.03, 0.49), RUBBER, "mod")
+		elseif gun == "shotgun" then
+			add(node, V(0.074, 0.032, 0.15), V(0, 0.032, 0.26), BLACKOUT, "accent")
+			add(node, V(0.1, 0.165, 0.045), V(0, -0.075, 0.39), RUBBER, "mod")
+		elseif gun == "smg" then
+			add(node, V(0.072, 0.09, 0.2), V(0, -0.005, 0.27), C(0.1, 0.11, 0.12), "wood")
+			add(node, V(0.092, 0.125, 0.035), V(0, -0.02, 0.395), RUBBER, "mod")
+		elseif gun == "lmg" then
+			add(node, V(0.08, 0.035, 0.18), V(0, 0.048, 0.38), BLACKOUT, "accent")
+			add(node, V(0.11, 0.18, 0.05), V(0, -0.035, 0.535), RUBBER, "mod")
+		else
+			add(node, V(0.08, 0.035, 0.17), V(0, 0.004, 0.37), RUBBER, "accent")
+			add(node, V(0.098, 0.17, 0.045), V(0, -0.09, 0.556), RUBBER, "mod")
+		end
+	end
+end
+
+-- Луч лазера: от излучателя до первой стены по направлению ствола
+function Guns.beam(parts, gun: CFrame, world, dot: boolean?, at: Vector3?)
+	local from = gun:PointToWorldSpace(parts.emitter)
+	local direction = gun.LookVector
+	local hit = world:raycast(from, from + direction * BEAM_RANGE)
+	local length = math.max(if hit then hit.distance else BEAM_RANGE, 0.05)
+	parts.beam.visible = true
+	if dot then
+		-- у себя только точка там, куда смотрит ствол: луч через весь экран мешал
+		parts.beam.alpha = 0.1
+		parts.beam.size = V(0.035, 0.035, 0.035)
+		parts.beam.cf = if at then CFrame.new(gun:PointToObjectSpace(at)) else CFrame.new(parts.emitter + V(0, 0, -length + 0.03))
+		return
+	end
+	parts.beam.size = V(0.004, 0.004, length)
+	parts.beam.cf = CFrame.new(parts.emitter + V(0, 0, -length / 2))
+end
+
+function Guns.potion(parent, skin: Color3)
+	local node = Node.new(parent)
+	local glass = C(0.55, 0.8, 1.0)
+	local body = box(node, V(0.12, 0.15, 0.12), Vector3.zero, glass, "glass")
+	local neck = box(node, V(0.056, 0.045, 0.056), V(0, 0.095, 0), glass, "glass")
+	body.alpha = 0.67
+	neck.alpha = 0.67
+	body.material = Enum.Material.Glass
+	neck.material = Enum.Material.Glass
+	local liquid = box(node, V(0.096, 0.124, 0.096), V(0, -0.008, 0), C(0.1, 0.62, 1.0), "liquid")
+	liquid.material = Enum.Material.Neon
+	box(node, V(0.074, 0.032, 0.074), V(0, 0.132, 0), C(0.95, 0.68, 0.15), "cap")
+	box(node, V(0.1, 0.1, 0.11), Guns.POTION_RIGHT, skin, "hand")
+	return {
+		node = node,
+		liquid = liquid,
+		left_hand = box(node, V(0.1, 0.1, 0.11), Guns.POTION_LEFT, skin, "hand"),
+	}
+end
+
+require(script.Parent.Arms)(Guns, { ANCHORS = ANCHORS, FLOURISH = FLOURISH })
+
+return Guns

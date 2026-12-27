@@ -1,0 +1,529 @@
+-- Связь с сервером: что отправляем о себе и что делаем с тем, что пришло
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(script.Parent.Config)
+local Skins = require(script.Parent.Skins)
+
+local folder = ReplicatedStorage:WaitForChild("SkullDM")
+local Rules = require(script.Parent.Rules)
+local Arsenal = require(script.Parent.Arsenal)
+local Net = require(folder:WaitForChild("Net"))
+local event = folder:WaitForChild("Event")
+local fast = folder:WaitForChild("Fast")
+
+local SEND = 1 / 30
+
+local Online = {}
+Online.__index = Online
+
+-- ctx: player, weapon, others, skulls, hud
+local function fingerprint(data): string
+	local names = {}
+	for name in data do
+		table.insert(names, name)
+	end
+	table.sort(names)
+	local out = {}
+	for _, name in names do
+		local value = data[name]
+		table.insert(out, name .. "=" .. (if type(value) == "table" then fingerprint(value) else tostring(value)))
+	end
+	return table.concat(out, ";")
+end
+
+function Online.new(ctx)
+	local self = setmetatable({
+		ctx = ctx, me = 0, deployed = false, waiting = false, send_left = 0, names = {}, menu = nil, scores = {},
+		meta = nil, meta_at = 0, levels = {}, top = {},
+		profile = { skulls = 0, owned = { rifle = true, shotgun = true, launcher = true }, loadout = table.clone(Arsenal.DEFAULT_LOADOUT),
+			persistent = false, loaded = false,
+			mods_owned = {}, mods = {}, skins = {}, pity = 0 },
+	}, Online)
+	event.OnClientEvent:Connect(function(what, ...)
+		local handler = self["on_" .. what]
+		if handler then
+			handler(self, ...)
+		end
+	end)
+	fast.OnClientEvent:Connect(function(data)
+		local list, time = Net.unpack(data)
+		ctx.others:snapshot(list, time)
+	end)
+	ctx.player.on_pick = function(i)
+		event:FireServer("perk", i)
+	end
+	ctx.weapon.on_shot = function(kind, points, hits, crates)
+		if self.deployed then
+			event:FireServer("shot", kind, points, hits, crates)
+		end
+	end
+	ctx.weapon.on_launch = function(kind, pid, origin, velocity)
+		if self.deployed then
+			event:FireServer("launch", kind, pid, origin, velocity)
+		end
+	end
+	ctx.weapon.on_impact = function(pid, point, target, zone, crate)
+		if self.deployed then
+			event:FireServer("impact", pid, point, target, zone, crate)
+		end
+	end
+	ctx.weapon.on_melee = function(kind, list, points, crates)
+		if self.deployed then
+			event:FireServer("melee", kind, list, points, crates)
+		end
+	end
+	ctx.weapon.on_drink = function()
+		event:FireServer("drink")
+	end
+	ctx.player.utility.on_rope = function(anchor)
+		if self.deployed then
+			event:FireServer("rope", anchor or false)
+		end
+	end
+	ctx.player.utility.on_throw = function(origin, velocity)
+		if self.deployed then
+			event:FireServer("flash", origin, velocity)
+		end
+	end
+	ctx.player.utility.on_stim = function()
+		if self.deployed then
+			event:FireServer("stim")
+		end
+	end
+	event:FireServer("hello")
+	return self
+end
+
+-- Сколько людей на сервере
+function Online:count(): number
+	local n = 1
+	for _, actor in self.ctx.others.list do
+		if actor.kind == "player" then
+			n += 1
+		end
+	end
+	return n
+end
+
+function Online:deploy()
+	if self.waiting then
+		return
+	end
+	self.deployed, self.waiting = true, true
+	event:FireServer("deploy", Config.values.skin, Config.values.gun_skin, Skins.wear())
+end
+
+function Online:leave()
+	self.deployed, self.waiting = false, false
+	event:FireServer("leave")
+end
+
+function Online:look()
+	event:FireServer("look", Config.values.skin, Config.values.gun_skin, Skins.wear())
+end
+
+function Online:open_case()
+	event:FireServer("open_case")
+end
+
+-- ok = false: черепов не хватило
+function Online:on_case_result(ok: boolean, index: number, rarity: string, refund: number, effect: string?)
+	if self.menu then
+		self.menu:case_result(ok, index, rarity, refund, effect)
+	end
+end
+
+function Online:buy_skin(kind: string, index: number)
+	event:FireServer("buy_skin", kind, index)
+end
+
+function Online:buy(id: string)
+	event:FireServer("buy", id)
+end
+
+function Online:equip(slot: number, id: string)
+	event:FireServer("equip", slot, id)
+end
+
+function Online:mod_buy(gun: string, mod: string)
+	event:FireServer("mod_buy", gun, mod)
+end
+
+-- mod = nil снимает обвес с этого места
+function Online:mod_equip(gun: string, slot: string, mod: string?)
+	event:FireServer("mod_equip", gun, slot, mod)
+end
+
+function Online:bots_fire()
+	event:FireServer("bots_fire", Config.values.bots_fire)
+end
+
+function Online:claim_daily()
+	event:FireServer("claim_daily")
+end
+
+function Online:code(text: string)
+	event:FireServer("code", text)
+end
+
+-- Прогрессия: опыт, задания, награды
+function Online:on_meta(data)
+	self.meta, self.meta_at = data, os.clock()
+	if self.menu then
+		self.menu:meta_changed()
+	end
+end
+
+function Online:on_gain(amount: number, label: string)
+	self.ctx.hud:gain(amount, label)
+end
+
+function Online:on_levelup(level: number, skulls: number, given)
+	self.ctx.hud:levelup(level, skulls, given)
+	if self.menu then
+		self.menu:levelup(level, skulls, given)
+	end
+end
+
+function Online:on_toast(text: string, kind: string)
+	self.ctx.hud:toast(text, kind)
+	if self.menu then
+		self.menu:toast(text)
+	end
+end
+
+function Online:on_top(list)
+	self.top = list
+	if self.menu then
+		self.menu:top_changed()
+	end
+end
+
+function Online:on_level(id: number, level: number)
+	self.levels[id] = level
+end
+
+function Online:on_code(ok: boolean, message: string)
+	if self.menu then
+		self.menu:code_result(ok, message)
+	end
+end
+
+-- Раз в кадр: рассказываем серверу, где мы и в какой позе
+-- Настройки и скины уезжают на сервер, когда что-то поменялось
+function Online:sync_settings(delta: number)
+	self.sync_left = (self.sync_left or 0) - delta
+	if not self.settings_ready or self.sync_left > 0 then
+		return
+	end
+	self.sync_left = 2
+	local data = Config.export()
+	local mark = fingerprint(data)
+	if mark ~= self.settings_sent then
+		self.settings_sent = mark
+		event:FireServer("settings", data)
+	end
+end
+
+function Online:step(delta: number)
+	self:sync_settings(delta)
+	local player, weapon = self.ctx.player, self.ctx.weapon
+	self.send_left -= delta
+	if not self.deployed or self.waiting or player.dead or self.send_left > 0 then
+		return
+	end
+	self.send_left = math.max(self.send_left + SEND, 0)
+	local flags = 0
+	if player.sliding then
+		flags += Net.SLIDE
+	end
+	if player.crouching then
+		flags += Net.CROUCH
+	end
+	if not player.body.on_floor then
+		flags += Net.AIR
+	end
+	if player.wall.blend > 0.3 then
+		flags += Net.WALL
+		if player.wall.side > 0 then
+			flags += Net.WALL_RIGHT
+		end
+	end
+	if player.sprinting then
+		flags += Net.SPRINT
+	end
+	if weapon.engaged then
+		flags += Net.ENGAGED
+	end
+	if weapon.reload_left > 0 then
+		flags += Net.RELOAD
+	end
+	if weapon:guarding() then
+		flags += Net.GUARD
+	end
+	fast:FireServer(player.body.pos, player.yaw, player.pitch, player.model_yaw, flags, weapon.slot, player.lean_x)
+end
+
+-- Сообщения сервера ----------------------------------------------------------
+
+function Online:on_welcome(id: number, roster, skulls, bots_fire: boolean, crates, scores)
+	self.me = id
+	Config.values.bots_fire = bots_fire
+	self.ctx.others:set_me(id)
+	for _, info in roster do
+		self:on_join(info, true)
+	end
+	for _, skull in skulls do
+		self.ctx.skulls:drop(skull[1], skull[2], skull[3])
+	end
+	for _, crate in crates or {} do
+		self.ctx.crates:set(crate[1], crate[2], true)
+	end
+	self.scores = scores or {}
+end
+
+-- Банк черепов, купленное и лодаут
+function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, loaded: boolean, mods_owned, mods, settings, skins, pity)
+	-- сохранённые настройки и скины берём один раз, при заходе; потом главный тот, кто играет
+	if loaded and not self.settings_ready then
+		self.settings_ready = true
+		if settings then
+			Config.import(settings)
+			if self.menu then
+				self.menu:settings_loaded()
+			end
+		end
+		self.settings_sent = fingerprint(Config.export())
+	end
+	local profile = self.profile
+	table.clear(profile.skins)
+	for _, key in skins or {} do
+		profile.skins[key] = true
+	end
+	profile.pity = pity or 0
+	profile.mods = mods or {}
+	table.clear(profile.mods_owned)
+	for _, key in mods_owned or {} do
+		profile.mods_owned[key] = true
+	end
+	profile.skulls, profile.loadout, profile.persistent, profile.loaded = skulls, loadout, persistent, loaded
+	table.clear(profile.owned)
+	for _, id in owned do
+		profile.owned[id] = true
+	end
+	if self.menu then
+		self.menu:profile_changed()
+	end
+end
+
+-- чужая граната: дальше она летит у нас точно так же
+function Online:on_flash(origin: Vector3, velocity: Vector3)
+	self.ctx.flash:throw(origin, velocity)
+end
+
+function Online:on_stim(id: number)
+	self.ctx.others:stim(id)
+end
+
+function Online:on_rope(id: number, anchor)
+	self.ctx.others:rope(id, anchor or nil)
+end
+
+function Online:on_bought(id: string)
+	if self.menu then
+		self.menu:bought(id)
+	end
+end
+
+function Online:on_crate(id: number, hp: number)
+	self.ctx.crates:set(id, hp)
+end
+
+function Online:on_scores(list)
+	self.scores = list
+end
+
+function Online:on_feed(text: string)
+	self.ctx.hud:feed(text)
+end
+
+function Online:on_join(info, quiet: boolean?)
+	self.names[info.id] = info.name
+	self.levels[info.id] = info.level or 1
+	if info.id == self.me then
+		return
+	end
+	self.ctx.others:add(info)
+	if not quiet and info.kind == "player" then
+		self.ctx.hud:feed(info.name .. " joined")
+	end
+end
+
+function Online:on_quit(id: number)
+	if self.names[id] then
+		self.ctx.hud:feed(self.names[id] .. " left")
+		self.names[id] = nil
+	end
+	self.ctx.others:remove(id)
+end
+
+function Online:on_look(id: number, skin: number, gun_skin: number, loadout, mods, wear)
+	self.ctx.others:look(id, skin, gun_skin, loadout, mods, wear)
+end
+
+function Online:on_spawn(pos: Vector3, yaw: number, loadout, mods)
+	if not self.deployed then
+		return
+	end
+	if self.ctx.finale then
+		self.ctx.finale:stop()
+	end
+	if loadout then
+		self.ctx.weapon:set_loadout(loadout, mods or {})
+	end
+	local first = self.waiting
+	self.waiting = false
+	if first then
+		self.menu:spawned(pos, yaw)
+	else
+		self.ctx.player:respawn(pos, yaw)
+	end
+end
+
+-- щит минигана: прочность считает сервер
+function Online:on_guard(value: number)
+	local player, weapon = self.ctx.player, self.ctx.weapon
+	if value <= 0 and player.guard > 0 then
+		weapon:guard_broke()
+	end
+	player.guard = value
+end
+
+function Online:on_vitals(hp: number, shield: number, reason: string?)
+	local player = self.ctx.player
+	if player.dead then
+		return
+	end
+	player.hp, player.shield = hp, shield
+	if reason == "kill" or reason == "kill_part" then
+		player:on_kill(reason == "kill_part")
+	end
+end
+
+function Online:on_hurt(hp: number, shield: number, from: Vector3?, broke: boolean, hp_hit: boolean)
+	if self.deployed then
+		self.ctx.player:hurt_by(hp, shield, from, broke, hp_hit)
+	end
+end
+
+function Online:on_perks(levels, total: number, pending: number, offer, taken: string?, charge: number?)
+	self.ctx.player:set_perks(levels, total, pending, offer, taken, charge)
+end
+
+function Online:on_skull(id: number, at: Vector3, value: number?)
+	self.ctx.skulls:drop(id, at, value)
+end
+
+function Online:on_skull_gone(id: number)
+	self.ctx.skulls:remove(id)
+end
+
+function Online:on_skull_taken(id: number, by: number, value: number?)
+	local player, others = self.ctx.player, self.ctx.others
+	if by == self.me then
+		self.ctx.skulls:take(id, function()
+			return if player.dead then nil else player.body.pos
+		end, function()
+			player:loot_skull(value)
+		end)
+	else
+		self.ctx.skulls:take(id, function()
+			return others:position(by)
+		end)
+	end
+end
+
+function Online:on_death(victim: number, attacker: number, _at, _from, gun: string?, head: boolean?)
+	local names = self.names
+	if names[attacker] and names[victim] then
+		self.ctx.hud:kill_line(names[attacker], names[victim], gun, head == true, attacker == self.me, victim == self.me,
+			self.levels[attacker], self.levels[victim])
+	end
+	if attacker == self.me and victim ~= self.me then
+		self.ctx.hud:kill_confirm(names[victim] or "enemy", head == true)
+		self.ctx.player:collect_skull(1)
+	end
+	if victim == self.me then
+		local player = self.ctx.player
+		if not player.dead and self.deployed then
+			player.hp, player.shield = 0, 0
+			player:die()
+		end
+	else
+		self.ctx.others:die(victim)
+	end
+end
+
+-- Кто-то набрал тридцать. Тем, кто в матче, крутится катсцена; в хабе только строчка
+function Online:on_finale(id: number, name: string, skin: number, wear)
+	local finale = self.ctx.finale
+	if not finale then
+		return
+	end
+	if not self.deployed or self.waiting then
+		self.ctx.hud:feed(`{name} reached {Rules.FINALE_KILLS} kills. New match`)
+		return
+	end
+	if self.menu then
+		self.menu:interrupt()
+	end
+	self.ctx.projectiles:clear()
+	finale:start(name, id == self.me, skin, wear)
+end
+
+function Online:on_new_match()
+	if self.ctx.finale then
+		self.ctx.finale:stop()
+	end
+	self.scores = {}
+	table.clear(self.ctx.hud.lines)
+	table.clear(self.ctx.hud.kills)
+end
+
+function Online:test_finale()
+	event:FireServer("finale_test")
+end
+
+function Online:on_bots(on: boolean)
+	if Config.values.bots_fire ~= on then
+		Config.values.bots_fire = on
+	end
+	self.ctx.hud:say(if on then "Bots shoot" else "Bots hold fire")
+end
+
+function Online:on_shot(id: number, kind: string, points)
+	self.ctx.others:fire(id, kind, points)
+end
+
+-- чужой снаряд: летит у нас точно так же, но урон и взрыв решает сервер
+function Online:on_launch(id: number, kind: string, pid: number, origin: Vector3, velocity: Vector3)
+	self.ctx.projectiles:fire(kind, origin, velocity, id, pid)
+	self.ctx.others:launch(id, kind)
+end
+
+function Online:on_boom(id: number, pid: number, kind: string, point: Vector3, hit: boolean)
+	self.ctx.projectiles:boom(id, pid, kind, point, hit)
+end
+
+function Online:on_melee(id: number, kind: string)
+	self.ctx.others:swing(id, kind)
+end
+
+-- взрывная волна
+function Online:on_push(velocity: Vector3)
+	if self.deployed then
+		self.ctx.player:push(velocity)
+	end
+end
+
+return Online

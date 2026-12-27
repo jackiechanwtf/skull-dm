@@ -1,0 +1,232 @@
+-- Обвесы: пять мест на стволе, у каждого обвеса есть плюс и минус. Читают и клиент, и сервер
+local Arsenal = require(script.Parent.Arsenal)
+
+local Mods = {}
+
+Mods.SLOTS = {
+	{ id = "sight", title = "Optic" },
+	{ id = "muzzle", title = "Muzzle" },
+	{ id = "mag", title = "Magazine" },
+	{ id = "grip", title = "Underbarrel" },
+	{ id = "stock", title = "Stock" },
+}
+
+-- порядок в мастерской
+Mods.ORDER = { "reddot", "scope", "comp", "silencer", "longbarrel", "choke", "extmag", "quickmag", "vgrip", "laser", "lightstock", "heavystock" }
+
+Mods.LIST = {
+	reddot = {
+		slot = "sight", title = "Red Dot", price = 3, guns = { "rifle", "smg", "revolver", "lmg", "shotgun", "ak", "burst", "vector", "railgun", "minigun", "autoshotgun", "launcher", "crossbow" },
+		pro = "clean dot, more zoom", con = "12% slower to aim",
+	},
+	scope = {
+		slot = "sight", title = "2x Scope", price = 5, guns = { "rifle", "lmg", "ak", "burst", "railgun", "crossbow" },
+		pro = "much more zoom", con = "60% slower to aim",
+	},
+	comp = {
+		slot = "muzzle", title = "Compensator", price = 4, guns = { "rifle", "smg", "revolver", "lmg", "ak", "burst", "vector" },
+		pro = "28% less climb", con = "20% more side kick",
+	},
+	silencer = {
+		slot = "muzzle", title = "Suppressor", price = 6, guns = { "rifle", "smg", "revolver", "sniper", "ak", "burst", "vector" },
+		pro = "quiet, no flash or tracers", con = "shorter range",
+	},
+	longbarrel = {
+		slot = "muzzle", title = "Long Barrel", price = 4, guns = { "rifle", "smg", "lmg", "shotgun", "ak", "burst", "vector" },
+		pro = "40% more range, 12% less kick", con = "30% slower to aim, slower move",
+	},
+	choke = {
+		slot = "muzzle", title = "Choke", price = 5, guns = { "shotgun", "doublebarrel", "autoshotgun" },
+		pro = "tight spread, one shot further", con = "harder to hit point blank",
+	},
+	extmag = {
+		slot = "mag", title = "Extended Mag", price = 4, guns = { "rifle", "shotgun", "smg", "revolver", "lmg", "sniper", "ak", "burst", "vector", "duals", "uzis", "autoshotgun", "minigun" },
+		pro = "50% more rounds", con = "25% slower reload, slower move",
+	},
+	quickmag = {
+		slot = "mag", title = "Quick Mag", price = 4, guns = { "rifle", "smg", "revolver", "lmg", "sniper", "ak", "burst", "vector", "duals", "uzis" },
+		pro = "30% faster reload", con = "25% fewer rounds",
+	},
+	vgrip = {
+		slot = "grip", title = "Vertical Grip", price = 4, guns = { "rifle", "smg", "lmg", "ak", "burst", "vector" },
+		pro = "35% less side kick", con = "slower draw and move",
+	},
+	laser = {
+		slot = "grip", title = "Laser Sight", price = 3, guns = { "shotgun", "smg", "revolver", "lmg", "sniper", "autoshotgun", "rpg" },
+		pro = "28% faster aim, tight hip", con = "everyone sees the beam",
+	},
+	lightstock = {
+		slot = "stock", title = "Light Stock", price = 3, guns = { "rifle", "shotgun", "smg", "lmg", "sniper", "ak", "burst", "autoshotgun" },
+		pro = "20% faster aim, faster run", con = "18% more kick",
+	},
+	heavystock = {
+		slot = "stock", title = "Heavy Stock", price = 4, guns = { "rifle", "shotgun", "smg", "lmg", "sniper", "ak", "burst", "autoshotgun" },
+		pro = "22% less kick", con = "20% slower to aim and move",
+	},
+}
+
+-- насколько оружие управляемо без обвесов (полоска Control)
+local CONTROL = { rifle = 0.55, shotgun = 0.32, smg = 0.62, revolver = 0.24, lmg = 0.38, sniper = 0.2,
+	ak = 0.3, burst = 0.58, vector = 0.66, duals = 0.42, uzis = 0.4, doublebarrel = 0.18, autoshotgun = 0.45,
+	minigun = 0.5, railgun = 0.3, flamethrower = 0.9, rpg = 0.25, launcher = 0.4, bow = 0.6, crossbow = 0.55, katana = 1 }
+
+function Mods.valid(id): boolean
+	return type(id) == "string" and Mods.LIST[id] ~= nil
+end
+
+function Mods.fits(gun: string, mod: string): boolean
+	return Mods.valid(mod) and table.find(Mods.LIST[mod].guns, gun) ~= nil
+end
+
+-- ключ покупки: обвес покупается для конкретного ствола
+function Mods.key(gun: string, mod: string): string
+	return gun .. ":" .. mod
+end
+
+function Mods.options(gun: string, slot: string)
+	local out = {}
+	for _, id in Mods.ORDER do
+		if Mods.LIST[id].slot == slot and Mods.fits(gun, id) then
+			table.insert(out, id)
+		end
+	end
+	return out
+end
+
+-- только то, что подходит к стволу и стоит в своём месте
+function Mods.clean(gun: string, equipped): { [string]: string }
+	local out = {}
+	if type(equipped) == "table" then
+		for _, slot in Mods.SLOTS do
+			local mod = equipped[slot.id]
+			if Mods.valid(mod) and Mods.fits(gun, mod) and Mods.LIST[mod].slot == slot.id then
+				out[slot.id] = mod
+			end
+		end
+	end
+	return out
+end
+
+function Mods.same(a, b): boolean
+	for _, slot in Mods.SLOTS do
+		if (a and a[slot.id]) ~= (b and b[slot.id]) then
+			return false
+		end
+	end
+	return true
+end
+
+local function has(equipped, mod: string): boolean
+	return equipped[Mods.LIST[mod].slot] == mod
+end
+
+-- Числа оружия вместе с обвесами
+function Mods.spec(gun: string, equipped)
+	local base = Arsenal.GUNS[gun]
+	local spec = table.clone(base)
+	local on = Mods.clean(gun, equipped)
+	local mag_bonus = if on.mag then 1 else 0
+	spec.recoil_x, spec.recoil_y = 1, 1
+	spec.spread, spec.hip_spread, spec.reach = 1, 1, 1
+	spec.silenced, spec.laser, spec.sight = false, false, on.sight
+	spec.control = CONTROL[gun]
+	spec.mods = on
+
+	-- ads: сколько секунд вскидывать ствол к прицелу
+	if has(on, "reddot") then
+		spec.fov -= 6
+		spec.ads *= 1.12
+	elseif has(on, "scope") then
+		spec.fov -= 18
+		spec.aim_move *= 0.82
+		spec.equip *= 1.12
+		spec.ads *= 1.6
+	end
+
+	if has(on, "comp") then
+		spec.recoil_y *= 0.72
+		spec.recoil_x *= 1.2
+	elseif has(on, "silencer") then
+		spec.silenced = true
+		-- с глушителем пуля слабеет вдали даже у дальнобойных
+		spec.full = math.min(spec.full * 0.75, 30)
+		spec.half = math.min(spec.half * 0.75, 65)
+		spec.floor *= 0.8
+		spec.recoil_y *= 0.92
+		spec.ads *= 1.1
+	elseif has(on, "longbarrel") then
+		spec.reach = 1.4
+		spec.full *= 1.4
+		spec.half *= 1.4
+		spec.spread *= 0.85
+		spec.recoil_y *= 0.88
+		spec.recoil_x *= 0.88
+		spec.move *= 0.95
+		spec.ads *= 1.3
+	elseif has(on, "choke") then
+		spec.spread *= 0.65
+		spec.reach = 1.25
+		spec.hip_spread *= 1.1
+	end
+
+	if has(on, "extmag") then
+		spec.mag = math.ceil(base.mag * 1.5)
+		spec.mag_bonus = math.ceil(base.mag_bonus * 1.5)
+		spec.reload *= 1.25
+		spec.move *= 0.95
+		spec.ads *= 1.1
+	elseif has(on, "quickmag") then
+		spec.mag = math.max(math.floor(base.mag * 0.75), 1)
+		spec.reload *= 0.7
+	end
+
+	if has(on, "vgrip") then
+		spec.recoil_x *= 0.65
+		spec.recoil_y *= 0.94
+		spec.equip *= 1.2
+		spec.move *= 0.96
+	elseif has(on, "laser") then
+		spec.laser = true
+		spec.hip_spread *= 0.55
+		spec.ads *= 0.75
+	end
+
+	if has(on, "lightstock") then
+		spec.move *= 1.06
+		spec.aim_move = math.min(spec.aim_move * 1.08, 1.05)
+		spec.equip *= 0.85
+		spec.recoil_y *= 1.18
+		spec.recoil_x *= 1.18
+		spec.ads *= 0.8
+	elseif has(on, "heavystock") then
+		spec.recoil_y *= 0.78
+		spec.recoil_x *= 0.78
+		spec.move *= 0.95
+		spec.ads *= 1.2
+	end
+
+	spec.control = math.clamp(spec.control / (spec.recoil_y * 0.65 + spec.recoil_x * 0.35), 0.05, 1)
+	-- перезарядку обвесы меняют только у магазинных: у дробовика патроны вставляются по одному
+	spec.has_mag_mod = mag_bonus == 1
+	return spec
+end
+
+-- Полоски мастерской (0..1)
+function Mods.stats(gun: string, spec)
+	local per_shot = spec.damage * (spec.pellets or 1)
+	local range: number = if spec.pellets then 0.12 * (spec.reach :: number) * (spec.range_scale or 1)
+		elseif spec.range then (spec.range :: number) / 100
+		else (spec.half :: number) / 140 * (0.4 + 0.6 * (spec.floor :: number))
+	local reload: number = if spec.shells then 3.0 + ((spec.mag :: number) - 5) * 0.5 else spec.reload :: number
+	return {
+		{ "Damage", math.clamp(per_shot / 170, 0.06, 1) },
+		{ "Magazine", math.clamp(spec.mag / 115, 0.04, 1) },
+		{ "Range", math.clamp(range, 0.06, 1) },
+		{ "Control", spec.control },
+		{ "Reload", math.clamp(1 - (reload - 0.8) / 4, 0.06, 1) },
+		{ "Aim speed", math.clamp(1 - (spec.ads :: number - 0.1) / 0.5, 0.06, 1) },
+		{ "Mobility", math.clamp((spec.move * (0.6 + 0.4 * spec.aim_move) - 0.65) / 0.55, 0.06, 1) },
+	}
+end
+
+return Mods

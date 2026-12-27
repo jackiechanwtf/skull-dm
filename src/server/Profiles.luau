@@ -1,0 +1,279 @@
+-- Сохранения игроков: черепа в банке, купленное оружие и лодаут. Лежат в DataStore Roblox
+local StarterPlayer = game:GetService("StarterPlayer")
+local client = StarterPlayer:WaitForChild("StarterPlayerScripts"):WaitForChild("SkullDM")
+local Arsenal = require(client:WaitForChild("Arsenal"))
+local Mods = require(client:WaitForChild("Mods"))
+local Config = require(client:WaitForChild("Config"))
+local Skins = require(client:WaitForChild("Skins"))
+local Wardrobe = require(client:WaitForChild("Wardrobe"))
+
+local STORE = "ExtractionProfiles_v1"
+local TRIES = 3
+
+local Profiles = {}
+Profiles.__index = Profiles
+
+function Profiles.new()
+	local store = nil
+	pcall(function()
+		store = game:GetService("DataStoreService"):GetDataStore(STORE)
+	end)
+	return setmetatable({ store = store }, Profiles)
+end
+
+function Profiles.blank()
+	return {
+		skulls = 0, owned = { rifle = true, shotgun = true, launcher = true }, loadout = table.clone(Arsenal.DEFAULT_LOADOUT),
+		-- купленные обвесы ("ствол:обвес") и что на каком стволе стоит
+		mods_owned = {}, mods = {},
+		-- купленные скины ("c2", "g3") и отдельные вещи гардероба ("i:head:fedora")
+		skins = {},
+		-- сколько кейсов подряд открыто без аньюжки
+		pity = 0,
+		-- настройки, надетые скины и клавиши: сервер только хранит и отдаёт обратно
+		settings = nil,
+		-- прогрессия: опыт, счёт за всё время, ежедневные награды, задания, подарки и коды
+		xp = 0, stats = { kills = 0, deaths = 0, heads = 0, streak = 0, skulls = 0 },
+		daily = { streak = 0, last = 0 }, quests = { day = 0, progress = {}, claimed = {} },
+		play = { day = 0, seconds = 0, claimed = {} }, codes = {},
+		loaded = false, persistent = false, dirty = false,
+	}
+end
+
+function Profiles.owned_list(profile)
+	local out = {}
+	for _, id in Arsenal.ORDER do
+		if profile.owned[id] then
+			table.insert(out, id)
+		end
+	end
+	return out
+end
+
+-- копия того, что стоит на стволах: пустые стволы не пишем
+function Profiles.mods_copy(profile)
+	local out = {}
+	for _, gun in Arsenal.ORDER do
+		local equipped = profile.mods[gun]
+		if equipped and next(equipped) then
+			out[gun] = table.clone(equipped)
+		end
+	end
+	return out
+end
+
+function Profiles.skins_list(profile)
+	local out = {}
+	for key in profile.skins do
+		table.insert(out, key)
+	end
+	table.sort(out)
+	return out
+end
+
+-- есть ли у игрока такой скин (бесплатные есть у всех)
+function Profiles.has_skin(profile, kind: string, index: number): boolean
+	return Skins.price(kind, index) == 0 or profile.skins[Skins.key(kind, index)] == true
+end
+
+-- всё, что есть из скинов: наборы, раскраски оружия и все аньюжные шапки
+function Profiles.grant_all(profile)
+	for i in Skins.CHARACTERS do
+		profile.skins[Skins.key("character", i)] = true
+	end
+	for i in Skins.GUNS do
+		profile.skins[Skins.key("weapon", i)] = true
+	end
+	for _, look in Skins.CHARACTERS do
+		local hat = look.items.head
+		if Wardrobe.can_unusual(hat) then
+			for _, effect in Wardrobe.ITEMS.effect do
+				if effect.id ~= "none" then
+					profile.skins[Wardrobe.unusual_key(hat, effect.id)] = true
+				end
+			end
+		end
+	end
+end
+
+-- всё оружие и все обвесы к нему
+function Profiles.grant_gear(profile)
+	for _, gun in Arsenal.ORDER do
+		profile.owned[gun] = true
+		for _, mod in Mods.ORDER do
+			if Mods.fits(gun, mod) then
+				profile.mods_owned[Mods.key(gun, mod)] = true
+			end
+		end
+	end
+end
+
+function Profiles.mods_list(profile)
+	local out = {}
+	for key in profile.mods_owned do
+		table.insert(out, key)
+	end
+	table.sort(out)
+	return out
+end
+
+-- Добавляет сохранённое к тому, что уже набралось за эту сессию
+local function merge(profile, data)
+	if type(data) ~= "table" then
+		return
+	end
+	profile.skulls += math.max(math.floor(tonumber(data.skulls) or 0), 0)
+	for _, id in (if type(data.owned) == "table" then data.owned else {}) do
+		if Arsenal.valid(id) then
+			profile.owned[id] = true
+		end
+	end
+	local saved = data.loadout
+	if type(saved) == "table" then
+		local picked = Arsenal.loadout(saved)
+		for slot, id in picked do
+			if not profile.owned[id] then
+				picked[slot] = Arsenal.DEFAULT_LOADOUT[slot]
+			end
+		end
+		profile.loadout = Arsenal.loadout(picked)
+	end
+	for _, key in (if type(data.mods_owned) == "table" then data.mods_owned else {}) do
+		local gun, mod = string.match(tostring(key), "^(%a+):(%a+)$")
+		if gun and Arsenal.valid(gun) and Mods.fits(gun, mod) then
+			profile.mods_owned[key] = true
+		end
+	end
+	for gun, equipped in (if type(data.mods) == "table" then data.mods else {}) do
+		if Arsenal.valid(gun) then
+			local clean = Mods.clean(gun, equipped)
+			for slot, mod in clean do
+				if not profile.mods_owned[Mods.key(gun, mod)] then
+					clean[slot] = nil
+				end
+			end
+			profile.mods[gun] = clean
+		end
+	end
+	for _, key in (if type(data.skins) == "table" then data.skins else {}) do
+		local letter, index = string.match(tostring(key), "^([cg])(%d+)$")
+		local kind = if letter == "c" then "character" else "weapon"
+		if (letter and Skins.exists(kind, tonumber(index) :: number)) or Wardrobe.parse(tostring(key))
+			or Wardrobe.parse_unusual(tostring(key)) then
+			profile.skins[key] = true
+		end
+	end
+	if type(data.settings) == "table" then
+		profile.settings = Config.clean(data.settings)
+	end
+	local function number(value): number
+		local n = tonumber(value) or 0
+		return if n == n and n > 0 then math.floor(n) else 0
+	end
+	local function marks(list): { [string]: boolean }
+		local out = {}
+		for _, key in (if type(list) == "table" then list else {}) do
+			out[tostring(key)] = true
+		end
+		return out
+	end
+	profile.pity += number(data.pity)
+	profile.xp += number(data.xp)
+	if type(data.stats) == "table" then
+		for name in profile.stats do
+			if name == "streak" then
+				profile.stats.streak = math.max(profile.stats.streak, number(data.stats.streak))
+			else
+				profile.stats[name] += number(data.stats[name])
+			end
+		end
+	end
+	if type(data.daily) == "table" then
+		profile.daily = { streak = math.min(number(data.daily.streak), 7), last = number(data.daily.last) }
+	end
+	if type(data.quests) == "table" then
+		local progress = {}
+		for id, value in (if type(data.quests.progress) == "table" then data.quests.progress else {}) do
+			progress[tostring(id)] = number(value)
+		end
+		profile.quests = { day = number(data.quests.day), progress = progress, claimed = marks(data.quests.claimed) }
+	end
+	if type(data.play) == "table" then
+		profile.play = { day = number(data.play.day), seconds = number(data.play.seconds), claimed = marks(data.play.claimed) }
+	end
+	profile.codes = marks(data.codes)
+end
+
+-- Читает сохранение и вызывает done. Если прочитать не вышло, поверх старого ничего не пишем
+function Profiles:load(user_id: number, profile, done)
+	if not self.store then
+		profile.loaded = true
+		done()
+		return
+	end
+	task.spawn(function()
+		for attempt = 1, TRIES do
+			local ok, data = pcall(function()
+				return self.store:GetAsync("u" .. user_id)
+			end)
+			if ok then
+				merge(profile, data)
+				profile.persistent = true
+				break
+			end
+			print("SKULL DM: сохранение не прочиталось:", data)
+			if attempt < TRIES then
+				task.wait(attempt)
+			end
+		end
+		profile.loaded = true
+		done()
+	end)
+end
+
+-- отмеченное хранится списком: так в DataStore не бывает дырявых таблиц
+local function keys(set): { string }
+	local out = {}
+	for key in set do
+		table.insert(out, key)
+	end
+	table.sort(out)
+	return out
+end
+
+-- wait: дождаться записи (при выключении сервера)
+function Profiles:save(user_id: number, profile, wait: boolean?)
+	if not self.store or not profile.persistent or not profile.dirty then
+		return
+	end
+	profile.dirty = false
+	local data = {
+		skulls = profile.skulls, owned = Profiles.owned_list(profile),
+		loadout = table.clone(profile.loadout),
+		mods_owned = Profiles.mods_list(profile), mods = Profiles.mods_copy(profile),
+		settings = profile.settings, skins = Profiles.skins_list(profile), pity = profile.pity,
+		xp = profile.xp, stats = table.clone(profile.stats),
+		daily = { streak = profile.daily.streak, last = profile.daily.last },
+		quests = { day = profile.quests.day, progress = table.clone(profile.quests.progress), claimed = keys(profile.quests.claimed) },
+		play = { day = profile.play.day, seconds = math.floor(profile.play.seconds), claimed = keys(profile.play.claimed) },
+		codes = keys(profile.codes),
+	}
+	local function write()
+		local ok, err = pcall(function()
+			self.store:UpdateAsync("u" .. user_id, function()
+				return data
+			end)
+		end)
+		if not ok then
+			profile.dirty = true
+			print("SKULL DM: сохранение не записалось:", err)
+		end
+	end
+	if wait then
+		write()
+	else
+		task.spawn(write)
+	end
+end
+
+return Profiles

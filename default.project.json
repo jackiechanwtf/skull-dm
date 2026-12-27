@@ -1,0 +1,21 @@
+{
+  "name": "SkullDM",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "SkullDM": {
+        "$path": "src/shared",
+        "Event": { "$className": "RemoteEvent" },
+        "Fast": { "$className": "UnreliableRemoteEvent" }
+      }
+    },
+    "ServerScriptService": {
+      "SkullDM": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "SkullDM": { "$path": "src/client" }
+      }
+    }
+  }
+}
