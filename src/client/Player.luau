@@ -628,6 +628,16 @@ function Player:step(delta: number)
 			self:start_slide(flat.Unit)
 		end
 	end
+	-- зажал C или Ctrl ещё в воздухе: приземление сразу переходит в подкат.
+	-- короткий отрыв на ступеньке прыжком не считается, на месте без разгона остаётся присед
+	if not on_floor and body.on_floor and self.off_floor > COYOTE_TIME and Input.held("crouch")
+		and not self.sliding and not self.crouching and self.slide_cooldown <= 0 and not utility:pulling() then
+		local flat = V(body.vel.X, 0, body.vel.Z)
+		if flat.Magnitude > 2 then
+			self.press_buffer = 0
+			self:start_slide(flat.Unit)
+		end
+	end
 	self.air_blend = move_toward(self.air_blend, if body.on_floor then 0 else 1, delta * 9)
 	if body.on_floor then
 		self.tuck = move_toward(self.tuck, 0, delta * 8)
