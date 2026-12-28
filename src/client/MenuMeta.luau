@@ -3,6 +3,8 @@
 local Players = game:GetService("Players")
 local GuiService = game:GetService("GuiService")
 
+local Input = require(script.Parent.Input)
+local Rules = require(script.Parent.Rules)
 local Theme = require(script.Parent.Theme)
 local Meta = require(script.Parent.Meta)
 local Skins = require(script.Parent.Skins)
@@ -18,7 +20,7 @@ local MUTED = Theme.Muted
 local PANEL = Theme.Panel
 local WHITE = C(1, 1, 1)
 local BLACK = C(0, 0, 0)
-local GOOD = Theme.Highlight
+local GOOD = Theme.Health
 local RED = C(1.0, 0.2, 0.16)
 local BLUE = Theme.Shield
 
@@ -174,7 +176,7 @@ return function(Menu, kit)
 
 	local function progress(menu, screen, x, y)
 		local meta, profile = menu.ctx.online.meta, menu.ctx.online.profile
-		local pane = Theme.glass(frame(screen, x, y, 294, 190, PANEL, 0.23), 24)
+		local pane = Theme.glass(frame(screen, x, y, 294, 190, PANEL, 0.1), 24)
 		local level, into, need = Meta.level(meta and meta.xp or 0)
 		local rank = Meta.rank(level)
 		bold(label(pane, `Lv. {level}   {rank}`, 15, WHITE, 18, 12, 164, 24))
@@ -262,11 +264,13 @@ return function(Menu, kit)
 
 	-- Хаб -------------------------------------------------------------------
 
-	-- Центр всей строки остаётся на оси персонажа и кнопки Deploy.
+	-- Центр всей строки остаётся на оси персонажа и кнопки Play.
 	local function navigation(menu, screen, y)
 		local width = 810
-		local bar = Theme.glass(frame(screen, (menu.w - width) / 2, y, width, 54, PANEL, 0.21), 27)
-		label(bar, Theme.GameTitle, 21, WHITE, 22, 0, 140, 54).FontFace = Theme.Display
+		local scale = if Input.touch then math.min(1.45, (menu.w - 48) / width) else 1
+		local bar = Theme.glass(frame(screen, (menu.w - width * scale) / 2, y, width, 54, PANEL, 0.08), 20)
+		make("UIScale", bar, { Scale = scale })
+		label(bar, Theme.GameTitle, 21, Theme.Highlight, 22, 0, 140, 54).FontFace = Theme.Display
 		local function tab(at, w, name, page)
 			menu:button(bar, at, 5, w, 44, name, function()
 				menu:open_page(page)
@@ -274,23 +278,23 @@ return function(Menu, kit)
 		end
 		tab(162, 102, "Armory", "gunsmith")
 		tab(264, 82, "Shop", "shop")
-		tab(346, 92, "Utility", "utility")
+		tab(346, 92, "Gadgets", "utility")
 		tab(438, 124, "Skin Cases", "cases")
 		tab(562, 139, "Leaderboard", "top")
 		tab(701, 103, "Settings", "settings")
 	end
 
-	local function loadout(menu, screen, y)
+	local function loadout(menu, screen, x, y)
 		local profile = menu.ctx.online.profile
-		local pane = Theme.glass(frame(screen, 30, y, 374, 190, PANEL, 0.23), 24)
+		local pane = Theme.glass(frame(screen, x, y, 374, 190, PANEL, 0.1), 24)
 		local count = menu.ctx.online:count()
 		menu.shown_count = count
 		label(pane, "Deathmatch", 27, WHITE, 18, 11, 225, 34).FontFace = Theme.Display
-		label(pane, `City, Bank, Club   ·   {count} online`, 13, MUTED, 19, 44, 226, 18)
+		label(pane, `City, Bank, Club   ·   {count} online`, 14, MUTED, 19, 44, 226, 18)
 		menu:button(pane, 228, 14, 132, 44, `Invite +{floor(Meta.FRIEND_BONUS * 100)}% XP`, function()
 			menu:invite()
 		end, 14, "center", false, "soft")
-		bold(label(pane, "Current loadout", 14, TEXT, 19, 69, 200, 21))
+		bold(label(pane, "Your loadout", 15, TEXT, 19, 69, 200, 21))
 		for i = 1, 4 do
 			local id = if i == 4 then Utility.equipped() else profile.loadout[i]
 			local name = if i == 4 then Utility.info().title else Arsenal.GUNS[id].title
@@ -306,11 +310,21 @@ return function(Menu, kit)
 	function Menu:build_main(screen)
 		local inset = GuiService:GetGuiInset()
 		navigation(self, screen, max(16, ceil(inset.Y / self.k) + 6))
-		local bottom = self.h - 26
-		loadout(self, screen, bottom - 190)
-		progress(self, screen, self.w - 324, bottom - 190)
-		self:button(screen, (self.w - 268) / 2, bottom - 62, 268, 62,
-			if self.deploying then "Deploying…" else "Deploy", function() self:deploy() end, 28, "center", true, "deploy")
+		local bottom = self.h - 22
+		-- Общий масштаб нижних панелей, чтобы кнопка игры оставалась по центру.
+		local scale = if Input.touch then math.min(1.28, self.w / 1096) else 1
+		local width = self.w / scale
+		local dock = frame(screen, 0, bottom - 190 * scale, width, 190)
+		make("UIScale", dock, { Scale = scale })
+		loadout(self, dock, 20, 0)
+		progress(self, dock, width - 314, 0)
+		local x = (width - 268) / 2
+		local hint = frame(dock, x, 48, 268, 60, Theme.Navy, 0.12)
+		corner(hint, 12)
+		bold(label(hint, `First to {Rules.FINALE_KILLS} kills wins`, 18, Theme.Highlight, 0, 5, 268, 26, "center"))
+		label(hint, "Collect skulls to unlock perks", 16, TEXT, 0, 30, 268, 24, "center")
+		self:button(dock, x, 118, 268, 72,
+			if self.deploying then "Joining…" else "Play", function() self:deploy() end, 30, "center", true, "deploy")
 		if self.popup == "daily" then
 			self:daily_popup(screen)
 		end
@@ -474,7 +488,7 @@ return function(Menu, kit)
 		label(server, "kills", 12, MUTED, 300, 12, 50, 18, "right")
 		label(server, "deaths", 12, MUTED, 356, 12, 56, 18, "right")
 		if #online.scores == 0 then
-			label(server, "Nobody is in the match yet. Press DEPLOY", 14, MUTED, 16, 46, 400, 22)
+			label(server, "Nobody is in the match yet. Press Play", 14, MUTED, 16, 46, 400, 22)
 		end
 		for i, row in online.scores do
 			if i > 6 then

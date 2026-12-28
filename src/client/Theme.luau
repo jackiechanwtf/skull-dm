@@ -1,16 +1,19 @@
 -- Общие цвета и шрифты экранов и боевого интерфейса.
 local Theme = {
 	GameTitle = "EXTRACTION",
-	Navy = Color3.fromRGB(15, 20, 25),
-	Panel = Color3.fromRGB(25, 33, 40),
-	Raised = Color3.fromRGB(51, 64, 73),
-	Accent = Color3.fromRGB(123, 177, 174),
-	Gold = Color3.fromRGB(255, 219, 144),
-	Hot = Color3.fromRGB(248, 135, 117),
-	Highlight = Color3.fromRGB(174, 231, 219),
-	Text = Color3.fromRGB(246, 248, 249),
-	Muted = Color3.fromRGB(192, 204, 211),
-	Shield = Color3.fromRGB(153, 205, 232),
+	Navy = Color3.fromRGB(9, 12, 21),
+	Panel = Color3.new(0.055, 0.065, 0.095),
+	Raised = Color3.fromRGB(43, 51, 72),
+	Accent = Color3.new(1, 0.74, 0.16),
+	Highlight = Color3.new(1, 0.81, 0.37),
+	Gold = Color3.fromRGB(255, 195, 59),
+	Hot = Color3.fromRGB(255, 114, 100),
+	Text = Color3.new(0.94, 0.95, 0.97),
+	Muted = Color3.new(0.64, 0.68, 0.76),
+	Health = Color3.fromRGB(82, 222, 113),
+	Shield = Color3.fromRGB(78, 175, 255),
+	Critical = Color3.fromRGB(255, 84, 76),
+	Track = Color3.fromRGB(49, 59, 78),
 }
 
 -- Силуэт валюты в сетке 24×24. Одинаковая геометрия для меню и боевого HUD.
@@ -45,10 +48,10 @@ function Theme.glass(node, radius: number)
 	local gradient = Instance.new("UIGradient")
 	gradient.Rotation = 112
 	gradient.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(80, 97, 105)),
-		ColorSequenceKeypoint.new(0.23, Color3.fromRGB(40, 52, 61)),
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(54, 64, 90)),
+		ColorSequenceKeypoint.new(0.23, Color3.fromRGB(26, 32, 49)),
 		ColorSequenceKeypoint.new(0.68, Theme.Navy),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(42, 55, 62)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(24, 29, 46)),
 	})
 	gradient.Transparency = NumberSequence.new({
 		NumberSequenceKeypoint.new(0, 0.13),
@@ -56,6 +59,10 @@ function Theme.glass(node, radius: number)
 		NumberSequenceKeypoint.new(1, 0.09),
 	})
 	gradient.Parent = node
+	local edge = Instance.new("UIStroke")
+	edge.Color = Theme.Muted
+	edge.Transparency = 0.76
+	edge.Parent = node
 	return node
 end
 

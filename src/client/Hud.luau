@@ -20,6 +20,8 @@ local S = Mathx.S
 local PI, TAU = math.pi, math.pi * 2
 local floor, ceil, max, min, sin, tan, rad = math.floor, math.ceil, math.max, math.min, math.sin, math.tan, math.rad
 
+local VITAL_W, VITAL_H = 236, 88
+local LOW_HP = 35
 local SLOT = 76
 local GAP = 8
 local CARD_W, CARD_H = 202, 108
@@ -40,7 +42,7 @@ function Hud.new(parent: Instance, weapon)
 	gui.Name = "Hud"
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = true
-	gui.ScreenInsets = Enum.ScreenInsets.None
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = parent
 	-- слои снизу вверх: всё остальное, прицел
@@ -337,13 +339,14 @@ function Hud:rewards(g)
 	local note, alpha
 	if player.perk_flash > 0 then
 		note, alpha = Perks.info(player.perk_taken)[2], player.perk_flash
-		elseif player.kill_flash > 0 then
+	elseif player.kill_flash > 0 then
 		note, alpha = if player.kill_partly then "Partly restored" else "Health restored", player.kill_flash
 	end
 	if note then
-		local x, a = self:health_left(g) + 108, min(alpha * 3, 1)
-		g:rect(x, g.h - 111, 104, 19, Theme.Navy, 0.64 * a, "round")
-		g:text(x, g.h - 97, note, 12, Theme.Highlight, a, "center", 104)
+		local x, a = self.vitalX + 108, min(alpha * 3, 1)
+		local y = self.vitalY + (if self:fingers() then VITAL_H + 16 else -36)
+		g:rect(x, y, 128, 19, Theme.Navy, 0.64 * a, "round")
+		g:text(x, y + 14, note, 13, Theme.Highlight, a, "center", 128, 0, Theme.Bold, true)
 	end
 end
 
@@ -391,11 +394,11 @@ function Hud:offer(g, scoreBottom: number): (number, number)
 		self.shown, self.shown_at = signature, now
 	end
 	local age = now - self.shown_at
-	local compact = age > CARD_TIME
+	local compact = age > CARD_TIME or scoreBottom + 10 + CARD_H > g.h / 2 - 16
 	local alpha = 1 - (1 - min(age / 0.18, 1)) ^ 3
 	local touch = self:fingers()
 	local w = if compact then 170 else CARD_W
-	local h = if compact then (if touch then 40 else 34) else CARD_H
+	local h = if compact then (if touch then 58 else 34) else CARD_H
 	local gap = 8
 	local left = (g.w - w * count - gap * (count - 1)) / 2
 	-- На низком экране оставляем центр кадра открытым даже при предупреждении о финале.
@@ -443,7 +446,7 @@ function Hud:hurt(g, camera: Camera)
 		local color = if player.hurt_hp then C(0.9, 0.04, 0.04) else C(0.15, 0.55, 1.0)
 		vignette(g, color, 0.6 * player.hurt, min(g.w, g.h) * 0.24)
 	end
-	if not player.dead and player.hp <= 35 then
+	if not player.dead and player.hp <= LOW_HP then
 		vignette(g, C(0.7, 0, 0), 0.3 + 0.1 * sin(os.clock() * 6), min(g.w, g.h) * 0.18)
 	end
 	if player.hit_from_time > 0 and not player.dead then
@@ -455,37 +458,54 @@ function Hud:hurt(g, camera: Camera)
 	end
 end
 
--- Две компактные шкалы в углу. Энергия видна только при расходе.
-local function meter(g, x, y, tag, value, limit, color)
-	g:rect(x, y, 212, 24, Theme.Navy, 0.69, "round")
-	local fill = 208 * math.clamp(value / limit, 0, 1)
-	if fill > 0 then
-		g:rect(x + 2, y + 2, fill, 20, color, 0.78, "round")
+-- Подписи и числа всегда на тёмном фоне, даже при пустой шкале.
+local function meter(g, x, y, shield, value, limit, color)
+	local cx, cy = x + 20, y + 18
+	local amount = max(0, ceil(value))
+	local low = not shield and value > 0 and value <= LOW_HP
+	local icon = if amount == 0 and shield then Theme.Muted else color
+	if shield then
+		g:rect(cx - 5, cy - 10, 10, 2, icon)
+		g:rect(cx - 9, cy - 8, 18, 10, icon)
+		g:rect(cx - 7, cy + 2, 14, 3, icon)
+		g:rect(cx - 5, cy + 5, 10, 2, icon)
+		g:rect(cx - 2, cy + 7, 4, 2, icon)
+		g:rect(cx, cy - 6, 7, 7, Theme.Navy, 0.3)
+		g:rect(cx, cy + 1, 5, 3, Theme.Navy, 0.3)
+	else
+		g:rect(cx - 9, cy - 3, 18, 6, icon)
+		g:rect(cx - 3, cy - 9, 6, 18, icon)
 	end
-	g:text(x + 12, y + 17, tag, 12, WHITE, 1, "left", 64, 0, Theme.Bold)
-	g:text(x + 200, y + 18, tostring(ceil(value)), 16, WHITE, 1, "right", 60, 0, Theme.Display)
-end
-
-function Hud:health_left(g): number
-	return if self:fingers() then (g.w - SLOT * 5 - GAP * 4) / 2 - 230 else 22
+	local label = if shield then "SHIELD" elseif low then "LOW HP" else "HP"
+	g:text(x + 38, y + 18, label, 15, if low then Theme.Hot else Theme.Text, 1, "left", 82, 0, Theme.Bold)
+	g:text(x + 176, y + 19, tostring(amount), 23, WHITE, 1, "right", 56, 0, Theme.Heavy)
+	g:text(x + 181, y + 18, `/ {limit}`, 15, Theme.Muted, 1, "left", 52)
+	local w, h = VITAL_W - 50, if shield then 8 else 11
+	local fill = w * math.clamp(value / max(limit, 1), 0, 1)
+	g:rect(x + 38, y + 24, w, h, Theme.Track, 1, "round")
+	if fill > 0 then
+		g:rect(x + 38, y + 24, max(2, fill), h, color, 1, "round")
+	end
 end
 
 function Hud:health(g)
 	local player = self.weapon.player
-	local x = self:health_left(g)
-	local maxHp = player:max_hp()
-	local shield = C(0.43, 0.42, 0.74):Lerp(Theme.Shield, min(player.shield_glow, 1))
-	meter(g, x, g.h - 74, "Shield", player.shield, player:max_shield(), shield)
-	meter(g, x, g.h - 45, "HP", player.hp, maxHp, if player.hp <= maxHp * 0.3 then C(0.93, 0.24, 0.21) else C(0.83, 0.38, 0.36))
+	local x, y = self.vitalX, self.vitalY
+	g:rect(x, y, VITAL_W, VITAL_H, Theme.Navy, 0.91, "tile")
+	local shield = Theme.Shield:Lerp(WHITE, 0.35 * math.clamp(player.shield_glow, 0, 1))
+	meter(g, x, y + 5, true, player.shield, player:max_shield(), shield)
+	meter(g, x, y + 44, false, player.hp, player:max_hp(), if player.hp <= LOW_HP then Theme.Critical else Theme.Health)
 	self:stamina(g)
 end
 
 function Hud:stamina(g)
 	local player = self.weapon.player
 	local parts, denied = player:max_stamina(), min(player.stamina_denied * 4, 1)
-	local x, y = self:health_left(g), g.h - 86
+	local touch = self:fingers()
+	local x = self.vitalX
+	local y = self.vitalY + (if touch then VITAL_H + 5 else -11)
 	if player.stamina < parts or denied > 0 then
-		local width = (212 - 4 * (parts - 1)) / parts
+		local width = (VITAL_W - 4 * (parts - 1)) / parts
 		for i = 1, parts do
 			local fill = math.clamp(player.stamina - (i - 1), 0, 1)
 			local at = x + (i - 1) * (width + 4)
@@ -497,9 +517,10 @@ function Hud:stamina(g)
 	end
 	local wait = player:slide_wait()
 	if wait > 0 and not player.sliding then
-		g:rect(x, y - 25, 100, 19, Theme.Navy, 0.64, "round")
-		g:text(x + 9, y - 11, "Slide", 12, WHITE, 1, "left", 35)
-		g:rect(x + 46, y - 17, 44 * math.clamp(1 - wait, 0, 1), 4, Theme.Highlight, 1, "round")
+		local slideY = y + (if touch then 11 else -25)
+		g:rect(x, slideY, 100, 19, Theme.Navy, 0.64, "round")
+		g:text(x + 9, slideY + 14, "Slide", 12, WHITE, 1, "left", 35)
+		g:rect(x + 46, slideY + 8, 44 * math.clamp(1 - wait, 0, 1), 4, Theme.Highlight, 1, "round")
 	end
 end
 
@@ -526,7 +547,9 @@ function Hud:inventory(g)
 		end
 	end
 	local count = if weapon.slots[5] then 5 else 4
-	local left = (g.w - SLOT * count - GAP * (count - 1)) / 2
+	-- На сенсорном экране гаджет входит в общую ширину ряда.
+	local slots = if touch then count + 1 else count
+	local left = (g.w - SLOT * slots - GAP * (slots - 1)) / 2
 	for i = 1, 5 do
 		local item = weapon.slots[i]
 		if not item or not item.kind then
@@ -536,7 +559,7 @@ function Hud:inventory(g)
 		local x = left + (i - 1) * (SLOT + GAP)
 		local y = g.h - SLOT - 18
 		self:zone("slot" .. i, x, y, SLOT, SLOT)
-		g:slot(x, y, SLOT, selected, item.rarity)
+		g:slot(x, y, SLOT, selected, item.rarity or Theme.Accent)
 		gear(g, "gear" .. i, item.kind, weapon.mods[item.kind], x + 3, y + 17, SLOT - 6, 38)
 		g:text(x + 8, y + 16, tostring(i), 13, if selected then WHITE else Theme.Muted, 1, "left", 22)
 		if item.kind ~= "katana" then
@@ -555,10 +578,10 @@ function Hud:utility(g)
 	local touch = self:fingers()
 	local w, h = if touch then SLOT else 98, if touch then SLOT else 42
 	local count = if self.weapon.slots[5] then 5 else 4
-	local x = if touch then (g.w + SLOT * count + GAP * (count - 1)) / 2 + 14 else g.w - w - 22
+	local x = if touch then (g.w + (SLOT + GAP) * count - SLOT) / 2 else g.w - w - 22
 	local y = if touch then g.h - SLOT - 18 else g.h - 142
 	local wait = if utility.cooldown > 0 then math.clamp(utility.cooldown / utility.total, 0, 1) else 0
-	g:rect(x, y, w, h, if utility.state == "target" then Theme.Accent else Theme.Navy, 0.74, "tile")
+	g:rect(x, y, w, h, if utility.state == "target" then Theme.Panel:Lerp(Theme.Accent, 0.35) else Theme.Navy, 0.74, "tile")
 	self:zone("utility", x, y - 6, w, h + 12)
 	if touch then
 		gear(g, "utilityTouch", Utility.equipped(), nil, x + 6, y + 8, w - 12, 42)
@@ -602,7 +625,7 @@ function Hud:ammo(g)
 	end
 	if self:fingers() then
 		if item.kind == "potion" then
-			text = ("FIRE: drink, +%d shield"):format(Weapon.POTION_SHIELD)
+			text = if item.ammo > 0 then `Fire to drink   +{Weapon.POTION_SHIELD} shield` else "No potions"
 		end
 		g:rect(g.w / 2 - 132, g.h - 140, 264, 34, Theme.Navy, 0.65, "round")
 		g:text(g.w / 2 - 132, g.h - 116, text, if item.kind == "potion" then 17 else 21, WHITE, 1, "center", 264, 0, Theme.Display)
@@ -611,7 +634,10 @@ function Hud:ammo(g)
 	local x, y = g.w - 252, g.h - 92
 	g:rect(x, y, 230, 70, Theme.Navy, 0.76, "ammo")
 	gear(g, "equipped", item.kind, weapon.mods[item.kind], x + 6, y + 3, 134, 64)
-	if item.kind == "katana" or weapon.reload_left > 0 or text == "EMPTY" or (spec and spec.fire == "flame") then
+	if item.kind == "potion" and item.ammo > 0 then
+		g:text(x + 134, y + 30, `Drink  ×{item.ammo}`, 16, WHITE, 1, "center", 88)
+		g:text(x + 134, y + 52, `LMB  +{Weapon.POTION_SHIELD}`, 15, Theme.Shield, 1, "center", 88)
+	elseif item.kind == "katana" or weapon.reload_left > 0 or text == "EMPTY" or (spec and spec.fire == "flame") then
 		local state = if weapon.reload_left > 0 then (if item.kind == "shotgun" then `Load {item.ammo}/{item.mag_size}` else "Reload")
 			elseif item.kind == "katana" and weapon.dash_left <= 0 then "RMB dash"
 			elseif spec and spec.fire == "flame" and text ~= "EMPTY" then ("%.1f s"):format((item.ammo + item.reserve) * spec.delay)
@@ -620,7 +646,7 @@ function Hud:ammo(g)
 	else
 		local capacity = if spec and spec.total then item.reserve else item.mag_size
 		g:text(x + 134, y + 37, tostring(item.ammo), 32, if item.ammo == 0 then Theme.Hot else WHITE, 1, "center", 88, 0, Theme.Display)
-		g:text(x + 134, y + 57, if item.kind == "potion" then "Drink" else "/ " .. capacity, 15, Theme.Gold, 1, "center", 88)
+		g:text(x + 134, y + 57, if item.kind == "potion" then "Empty" else "/ " .. capacity, 15, Theme.Gold, 1, "center", 88)
 	end
 end
 
@@ -634,17 +660,17 @@ end
 -- Вывеска «M MENU», как в других режимах Roblox
 function Hud:menu_tag(g, top: number)
 	local touch = self:fingers()
-	local w = if touch then 94 else 86
-	local h = if touch then 40 else 30
-	local x = if touch then g.w - w - 22 else 248
-	local y = if touch then top + 12 else g.h - 49
+	local w = if touch then 108 else 86
+	local h = if touch then 56 else 34
+	local x = if touch then g.w - w - 18 else self.vitalX + VITAL_W + 12
+	local y = if touch then top + 12 else g.h - 54
 	self:zone("menu", x, y, w, h)
 	g:rect(x, y, w, h, Theme.Navy, 0.59, "round")
-	g:text(x, y + h / 2 + 5, if touch then "Menu" else "M   Menu", 14, WHITE, 1, "center", w)
+	g:text(x, y + h / 2 + 5, if touch then "Menu" else "M   Menu", if touch then 19 else 14, WHITE, 1, "center", w)
 	if touch then
-		self:zone("board", x - 100, y, 92, h)
-		g:rect(x - 100, y, 92, h, Theme.Navy, 0.59, "round")
-		g:text(x - 100, y + 25, "Score", 14, WHITE, 1, "center", 92)
+		self:zone("board", x - 116, y, w, h)
+		g:rect(x - 116, y, w, h, Theme.Navy, 0.59, "round")
+		g:text(x - 116, y + h / 2 + 5, "Score", 19, WHITE, 1, "center", w)
 	end
 end
 
@@ -694,8 +720,12 @@ function Hud:killfeed(g, delta: number, top: number, sideWidth: number, hidden: 
 		end
 	end
 	if hidden then return end
-	local y = top + 14
-	for _, line in self.kills do
+	local touch = self:fingers()
+	local y = if touch then self.vitalY + VITAL_H + 42 else top + 14
+	local bottom = if touch then g.h - 366 else g.h
+	local rows = max(0, floor((bottom - y) / 36))
+	for i, line in self.kills do
+		if i <= #self.kills - rows then continue end
 		local alpha = math.min(line.left * 2, 1)
 		local slide = max(line.left - (KILL_SHOWN - 0.15), 0) / 0.15 * 60
 		local icons = 56 + (if line.head then 24 else 0)
@@ -724,7 +754,8 @@ function Hud:killfeed(g, delta: number, top: number, sideWidth: number, hidden: 
 		g:text(at, y + 20, line.victim, 15, if line.died then Theme.Hot else WHITE, alpha, "left", right_w, 0, Theme.Bold, true)
 		y += 36
 	end
-	for _, line in self.lines do
+	for i, line in self.lines do
+		if (#self.lines - i + 1) * 19 > bottom - y then continue end
 		g:text(28, y + 14, line.text, 13, if line.mine then Theme.Highlight else WHITE, math.min(line.left, 1), "left", min(sideWidth - 38, 420), 2, Theme.Body, true)
 		y += 19
 	end
@@ -778,12 +809,12 @@ function Hud:score(g, top: number): number
 	end
 	if not leader then return top end
 	local mine = leader == online.me
-	local name = if mine then "You lead" else "Top: " .. (online.names[leader] or "?")
+	local name = if mine then "You lead" else `{kills}  ·  ` .. (online.names[leader] or "?")
 	local cx = g.w / 2
 	self:zone("board", cx - 130, top + 10, 260, 30)
 	g:rect(cx - 130, top + 10, 260, 30, Theme.Navy, 0.68, "round")
 	g:text(cx - 118, top + 31, name, 16, if mine then Theme.Highlight else Theme.Text, 1, "left", 154, 0, Theme.Bold, true)
-	g:text(cx + 118, top + 31, if mine then `{kills} / {goal}` else `{kills}  :  {self:my_kills()}`, 17, WHITE, 1,
+	g:text(cx + 118, top + 31, if mine then `{kills} / {goal}` else `You  {self:my_kills()}`, 17, WHITE, 1,
 		"right", 90, 0)
 	-- последние убийства перед концом видят все: лидера пора останавливать
 	local left = goal - kills
@@ -837,7 +868,9 @@ function Hud:credit_popup(g)
 	local left = (self.creditUntil or 0) - os.clock()
 	if left <= 0 then return end
 	local a = min(1, left * 3)
-	local x, y = self:health_left(g), g.h - 145 + 6 * max(0, left - 1.5) / 0.15
+	local x, y = self.vitalX, self.vitalY - 66
+	if self:fingers() then x, y = g.w - 135, self.vitalY + 68 end
+	y += 6 * max(0, left - 1.5) / 0.15
 	g:rect(x, y, 117, 24, Theme.Navy, 0.75 * a, "round")
 	for _, pixel in Theme.Skull do
 		g:rect(x + 14 + pixel[1] * 0.75, y + 12 + pixel[2] * 0.75,
@@ -847,7 +880,8 @@ function Hud:credit_popup(g)
 end
 
 function Hud:gain_popups(g, delta: number, hidden: boolean?)
-	local x, y = self:health_left(g), g.h - (if (self.creditUntil or 0) > os.clock() then 168 else 139)
+	local x, y = self.vitalX, self.vitalY - (if (self.creditUntil or 0) > os.clock() then 93 else 65)
+	if self:fingers() then x, y = g.w - 230, self.vitalY + 104 end
 	for i = #self.gains, 1, -1 do
 		local line = self.gains[i]
 		line.left -= delta
@@ -982,6 +1016,9 @@ function Hud:draw(delta: number, camera: Camera)
 	local player = self.weapon.player
 	local top = GuiService:GetGuiInset().Y / g.k
 	local board = self.board or Input.scores()
+	local touch = self:fingers()
+	self.vitalX = if touch then 16 else 22
+	self.vitalY = if touch then top + 12 else g.h - VITAL_H - 20
 	-- ослепление: белое поверх мира, а сам интерфейс поверх белого
 	if self.flash then
 		if player.dead then
@@ -1008,7 +1045,7 @@ function Hud:draw(delta: number, camera: Camera)
 		if player.perks.total > 0 and not Perks.KEEP_AFTER_DEATH then
 			centered(g, "Your upgrades are lost. Your skulls are safe", g.h * 0.4 + 72, 18, C(1.0, 0.6, 0.55))
 		end
-		self:health(g)
+		if not (touch and board) then self:health(g) end
 		self:inventory(g)
 	else
 		self:crosshair(g, camera, delta)
@@ -1021,7 +1058,7 @@ function Hud:draw(delta: number, camera: Camera)
 			self:rewards(g)
 			self:credit_popup(g)
 		end
-		self:health(g)
+		if not (touch and board) then self:health(g) end
 		self:inventory(g)
 		self:utility(g)
 		self:ammo(g)
@@ -1058,7 +1095,7 @@ function Hud:draw(delta: number, camera: Camera)
 	end
 	if Config.values.show_fps then
 		self.fps += (1 / max(delta, 1e-4) - self.fps) * min(delta * 4, 1)
-		g:text(g.w - (if self:fingers() then 296 else 190), top + 32, ("%d FPS"):format(floor(self.fps + 0.5)), 14, WHITE, 0.9, "left", 120, 4)
+		g:text(g.w - (if self:fingers() then 318 else 190), top + 32, ("%d FPS"):format(floor(self.fps + 0.5)), 14, WHITE, 0.9, "left", 120, 4)
 	end
 	if self.note_left > 0 then
 		self.note_left -= delta

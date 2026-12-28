@@ -25,10 +25,10 @@ local BUTTONS = {
 	{ id = "fire", x = -132, y = -176, r = 62 },
 	{ id = "fire2", left = true, x = 92, y = -318, r = 40 },
 	{ id = "jump", x = -66, y = -304, r = 48 },
-	{ id = "crouch", x = -228, y = -112, r = 46 },
-	{ id = "aim", x = -262, y = -232, r = 40 },
-	{ id = "reload", x = -122, y = -58, r = 34 },
-	{ id = "aim_view", x = -184, y = -310, r = 30 },
+	{ id = "crouch", x = -242, y = -112, r = 46 },
+	{ id = "aim", x = -262, y = -232, r = 48 },
+	{ id = "reload", x = -122, y = -55, r = 42 },
+	{ id = "aim_view", x = -184, y = -310, r = 40 },
 }
 local HOLD = { fire = "fire", fire2 = "fire", jump = "jump", crouch = "crouch" }
 
@@ -254,7 +254,7 @@ local function symbol(g, id: string, x: number, y: number, r: number, color: Col
 		g:line(x - r * 0.34, y + r * 0.36, x, y, color, alpha, 6)
 		g:line(x + r * 0.34, y + r * 0.36, x, y, color, alpha, 6)
 	elseif id == "crouch" then
-		g:text(x, y + 6, "SLIDE", 17, color, alpha, "center", r * 2, 3)
+		g:text(x - r, y + 6, "SLIDE", 17, color, alpha, "center", r * 2, 3)
 	elseif id == "aim" then
 		for _, way in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
 			g:line(x + way[1] * r * 0.18, y + way[2] * r * 0.18, x + way[1] * r * 0.5, y + way[2] * r * 0.5, color, alpha, 4)
@@ -265,7 +265,7 @@ local function symbol(g, id: string, x: number, y: number, r: number, color: Col
 		g:line(x + r * 0.44, y - r * 0.14, x + r * 0.62, y + r * 0.04, color, alpha, 4)
 		g:line(x + r * 0.44, y - r * 0.14, x + r * 0.24, y + r * 0.02, color, alpha, 4)
 	elseif id == "aim_view" then
-		g:text(x, y + 6, "1P/3P", 15, color, alpha, "center", r * 2, 3)
+		g:text(x - r, y + 6, "1P/3P", 15, color, alpha, "center", r * 2, 3)
 	end
 end
 
@@ -284,8 +284,8 @@ function T:draw(g)
 		local on = held[button.id] or (button.id == "aim" and self.aim_on)
 		local fire = button.id == "fire" or button.id == "fire2"
 		g:circle(x, y, button.r, if on then Theme.Accent elseif fire then Theme.Raised else Theme.Navy,
-			if on then 0.78 elseif fire then 0.48 else 0.36)
-		symbol(g, button.id, x, y, button.r, WHITE, 0.95)
+			if on then 0.95 elseif fire then 0.75 else 0.58)
+		symbol(g, button.id, x, y, button.r, if on then Theme.Navy else WHITE, 1)
 	end
 	local stick = self:stick()
 	local bx, by = 160, g.h - 176
