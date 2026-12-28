@@ -283,9 +283,11 @@ function T:draw(g)
 		local x, y = self:spot(button)
 		local on = held[button.id] or (button.id == "aim" and self.aim_on)
 		local fire = button.id == "fire" or button.id == "fire2"
-		g:circle(x, y, button.r, if on then Theme.Accent elseif fire then Theme.Raised else Theme.Navy,
+		local player = self.weapon.player
+		local cooling = button.id == "crouch" and not player.sliding and player:slide_wait() > 0
+		g:circle(x, y, button.r, if cooling then Theme.Navy elseif on then Theme.Accent elseif fire then Theme.Raised else Theme.Navy,
 			if on then 0.95 elseif fire then 0.75 else 0.58)
-		symbol(g, button.id, x, y, button.r, if on then Theme.Navy else WHITE, 1)
+		symbol(g, button.id, x, y, button.r, if cooling then Theme.Hot elseif on then Theme.Navy else WHITE, 1)
 	end
 	local stick = self:stick()
 	local bx, by = 160, g.h - 176

@@ -1906,12 +1906,33 @@ function Weapon:aim_basis(at: Vector3): CFrame
 	return euler(pitch, yaw, 0)
 end
 
--- Куда полетит пуля и не мешает ли стена
-function Weapon:trace(forward: Vector3)
+-- Сначала ограничиваем боковой вынос: луч, начатый внутри стены, её не увидит.
+function Weapon:shot_origin(): Vector3
 	local player = self.player
-	local lean_x = player.lean_x
 	local height = lerp(lerp(0.45, -0.05, player.crouch_blend), -0.25, player.slide_blend)
-	local chest = player.body.pos + V(0, height, 0) + self:pivot().RightVector * (lean_x + 0.2)
+	local center = player.body.pos + V(0, height, 0)
+	local offset = self:pivot().RightVector * (player.lean_x + 0.2)
+	local chest = center + offset
+	if player.lean_x ~= 0 and offset.Magnitude > 0.001 then
+		local hit = player.world:raycast(center, chest)
+		if hit then return center + offset.Unit * max(hit.distance - 0.02, 0) end
+	end
+	return chest
+end
+
+-- Прячем начало трассера за корпусом, если анимация вынесла ствол за укрытие.
+function Weapon:clear_muzzle(shot, muzzle: Vector3): Vector3
+	local origin = shot.origin
+	if (shot.point - muzzle):Dot(shot.point - origin) <= 0 or self.player.world:raycast(origin, muzzle) then
+		return origin
+	end
+	return muzzle
+end
+
+-- Камера задаёт цель, а первое препятствие на пути от игрока определяет попадание.
+function Weapon:trace(forward: Vector3, origin: Vector3?)
+	local player = self.player
+	local chest = origin or self:shot_origin()
 
 	local from = self:camera_cframe().Position
 	local start = from + forward * max((chest - from):Dot(forward), 0)
@@ -1926,13 +1947,20 @@ function Weapon:trace(forward: Vector3)
 	end
 	-- стена между персонажем и этой точкой: сквозь укрытие стрелять нельзя
 	local wall_hit = player.world:raycast(chest, point)
-	if wall_hit and (wall_hit.position - point).Magnitude > 0.15 then
+	-- Погрешность допускается только при попадании в ту же поверхность.
+	local same = wall_hit and aim_hit and aim_hit.box == wall_hit.box
+		and (wall_hit.position - point).Magnitude < 0.01
+	if wall_hit and not same then
 		point = wall_hit.position
-		target = nil
+		target, zone = nil, "body"
 		blocked = true
 		crate = wall_hit.box.crate
 	end
-	return { point = point, target = target, zone = zone, blocked = blocked, crate = crate, sky = not aim_hit and not blocked, distance = (chest - point).Magnitude }
+	local distance = (chest - point).Magnitude
+	-- При стрельбе в упор камера и персонаж могут видеть одну и ту же стену.
+	local closeWall = aim_hit ~= nil and not target and not crate and distance < 0.85
+	return { origin = chest, point = point, target = target, zone = zone, blocked = blocked or closeWall,
+		crate = crate, sky = not aim_hit and not blocked, distance = distance }
 end
 
 -- Пуля по ящику: щепки и глухой удар. Сломает его сервер
@@ -2060,7 +2088,7 @@ function Weapon:shoot_bullet()
 		end
 	end
 
-	local muzzle = self:muzzle(muzzle_at)
+	local muzzle = self:clear_muzzle(shot, self:muzzle(muzzle_at))
 	local weight = spec.weight
 	if spec.fire == "beam" then
 		-- рельса: толстый луч, белая сердцевина и искры по всей длине
@@ -2133,13 +2161,13 @@ function Weapon:shoot_pellets()
 	local angle = self:pellet_angle()
 	local turn = Mathx.randf() * TAU
 	local spec = self.specs[id]
-	local muzzle = self:muzzle(self.item.parts.muzzle)
+	local muzzle = self:clear_muzzle(self.aim_info, self:muzzle(self.item.parts.muzzle))
 	local hits, order, points = {}, {}, {}
 	local crates, crate_at = {}, nil
 	for i = 0, spec.pellets - 1 do
 		local offset = pellet(i, turn, spec.pellets) * angle
 		local direction = (view.LookVector + view.RightVector * math.tan(offset.X) + view.UpVector * math.tan(offset.Y)).Unit
-		local shot = self:trace(direction)
+		local shot = if i == 0 then self.aim_info else self:trace(direction, self.aim_info.origin)
 		local point = shot.point
 		if shot.target then
 			local sum = hits[shot.target]
@@ -2162,7 +2190,8 @@ function Weapon:shoot_pellets()
 		elseif not shot.sky then
 			Fx.flash(point, 0.045, C(1, 0.85, 0.3), 0.5)
 		end
-		Fx.tracer(muzzle, point)
+		local start = if (point - muzzle):Dot(direction) > 0 then muzzle else shot.origin
+		Fx.tracer(start, point)
 		table.insert(points, point)
 		-- весь залп по ящику это одно попадание
 		if shot.crate and not table.find(crates, shot.crate) then
@@ -2340,16 +2369,12 @@ end
 
 -- Ракета, граната, стрела, болт: летят сами, о попадании узнаём из Projectiles
 function Weapon:shoot_projectile()
-	local player = self.player
 	local id = self.item.kind
 	local spec = self.specs[id]
 	local shot = self:trace(self:aim_forward())
-	local muzzle = self:muzzle(self.item.parts.muzzle)
-	local chest = player.body.pos + V(0, 0.45, 0)
-	-- дуло в стене: пускаем от груди
-	local origin = if player.world:raycast(chest, muzzle) then chest else muzzle
-	local way = shot.point - origin
-	local direction = if way.Magnitude > 0.3 then way.Unit else self:aim_forward()
+	local muzzle = self:clear_muzzle(shot, self:muzzle(self.item.parts.muzzle))
+	local way = shot.point - muzzle
+	local direction = if way.Magnitude > 0.001 then way.Unit else self:aim_forward()
 	if id == "launcher" then
 		direction = (direction + V(0, 0.055, 0)).Unit
 	end
@@ -2359,9 +2384,9 @@ function Weapon:shoot_projectile()
 	end
 	local velocity = direction * speed
 	if self.projectiles then
-		local pid = self.projectiles:fire(id, origin, velocity)
+		local pid = self.projectiles:fire(id, muzzle, velocity)
 		if pid and self.on_launch then
-			self.on_launch(id, pid, origin, velocity)
+			self.on_launch(id, pid, muzzle, velocity)
 		end
 	end
 
