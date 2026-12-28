@@ -12,9 +12,10 @@ Mods.SLOTS = {
 }
 
 -- порядок в мастерской
-Mods.ORDER = { "reddot", "scope", "comp", "silencer", "longbarrel", "choke", "extmag", "quickmag", "vgrip", "laser", "lightstock", "heavystock" }
+Mods.ORDER = { "wrap", "reddot", "scope", "comp", "silencer", "longbarrel", "choke", "extmag", "quickmag", "vgrip", "laser", "lightstock", "heavystock" }
 
 Mods.LIST = {
+ wrap={slot="grip",title="Grip tape",price=3,guns=table.clone(Arsenal.ORDER),pro="12% faster equip",con="Uses grip slot"},
 	reddot = {
 		slot = "sight", title = "Red Dot", price = 3, guns = { "rifle", "smg", "revolver", "lmg", "shotgun", "ak", "burst", "vector", "railgun", "minigun", "autoshotgun", "launcher", "crossbow" },
 		pro = "clean dot, more zoom", con = "12% slower to aim",
@@ -125,7 +126,8 @@ function Mods.spec(gun: string, equipped)
 	local base = Arsenal.GUNS[gun]
 	local spec = table.clone(base)
 	local on = Mods.clean(gun, equipped)
-	local mag_bonus = if on.mag then 1 else 0
+	if on.grip=="wrap" then spec.equip*=.88 end
+ local mag_bonus = if on.mag then 1 else 0
 	spec.recoil_x, spec.recoil_y = 1, 1
 	spec.spread, spec.hip_spread, spec.reach = 1, 1, 1
 	spec.silenced, spec.laser, spec.sight = false, false, on.sight

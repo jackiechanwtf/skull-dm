@@ -1,3 +1,4 @@
+local Arena=require(script.Parent.Arena)
 -- Световые гранаты: полёт с отскоками, вспышка и ослепление. Траектория считается
 -- одинаково у всех, а слепнет каждый сам: по тому, что видит его камера
 local Mathx = require(script.Parent.Mathx)
@@ -47,10 +48,14 @@ function Flash.new(world, parent: Instance)
 	}, Flash)
 end
 
-function Flash:throw(origin: Vector3, velocity: Vector3)
+function Flash:throw(origin: Vector3, velocity: Vector3,blink,localPlayer)
 	local body = part(self.folder, V(0.11, 0.17, 0.11), C(0.75, 0.77, 0.8), Enum.Material.Metal)
 	local band = part(self.folder, V(0.12, 0.035, 0.12), C(1, 0.95, 0.4), Enum.Material.Neon)
-	table.insert(self.grenades, { pos = origin, vel = velocity, time = 0, body = body, band = band })
+	if blink then
+  body.Color=C(.04,.12,.19) band.Color=C(.14,.92,1)
+  body.Size*=1.35 band.Size*=1.4
+ end
+ table.insert(self.grenades,{blink=blink,localPlayer=localPlayer,bounces=0,pos=origin, vel = velocity, time = 0, body = body, band = band })
 end
 
 -- Насколько ослепнет тот, кто смотрит из eye в сторону look: 0..1
@@ -132,8 +137,22 @@ function Flash:update(delta: number)
 		self.rest -= STEP
 		for i = #self.grenades, 1, -1 do
 			local grenade = self.grenades[i]
-			advance(self, grenade)
-			if grenade.time >= FUSE then
+			if grenade.blink then
+    grenade.time+=STEP
+    local before=grenade.bounces
+    local n=Arena.advance(self.world,grenade)
+    if before~=grenade.bounces then self.bounce_audio:play(grenade.pos,4,-4,35) end
+    if n or grenade.time>8 then
+     if n and grenade.localPlayer and grenade.localPlayer.rangeHud then
+      local dest=Arena.landing(self.world,grenade.pos,n)
+      if dest then grenade.localPlayer.body.pos=dest grenade.localPlayer.body.vel=V(0,0,0) end
+     end
+     table.remove(self.grenades,i) grenade.body:Destroy() grenade.band:Destroy()
+    end
+    continue
+   end
+   advance(self, grenade)
+   if grenade.time >= FUSE then
 				table.remove(self.grenades, i)
 				grenade.body:Destroy()
 				grenade.band:Destroy()

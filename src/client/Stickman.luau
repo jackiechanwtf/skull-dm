@@ -215,7 +215,7 @@ function Stickman:wear(look)
 	end
 	self.hips[2].color = look.belt or BLACK
 	for _, node in self.hair_top do
-		node.visible = not look.hat
+		node.visible = not look.hat and (not look.head or look.head.id~="demon")
 	end
 	for _, node in self.hair_rest do
 		node.visible = not look.covers

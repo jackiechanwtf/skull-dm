@@ -413,7 +413,11 @@ end
 
 -- Все, по кому сейчас можно попасть
 function Others:targets()
-	local out = {}
+ local out={}
+ if self.training then
+  for _,a in self.training do if a.hp>0 then table.insert(out,a) end end
+  return out
+ end
 	for _, actor in self.list do
 		if actor.present and not actor.dead and actor.hp > 0 and bit32.band(actor.flags, Net.SAFE) == 0 then
 			table.insert(out, actor)
@@ -430,7 +434,7 @@ function Others:ray(from: Vector3, to: Vector3)
 		return nil
 	end
 	local best, result = 2, nil
-	for _, actor in self.list do
+ for _,actor in self.training or self.list do
 		if not actor.present or actor.dead or actor.hp <= 0 or bit32.band(actor.flags, Net.SAFE) ~= 0 then
 			continue
 		end
@@ -439,7 +443,7 @@ function Others:ray(from: Vector3, to: Vector3)
 			continue
 		end
 		-- хитбокс на каждый видимый блок в той позе, что на экране
-		if actor.boxes_frame ~= self.frame_no then
+		if not actor.dummy and actor.boxes_frame ~= self.frame_no then
 			actor.boxes_frame = self.frame_no
 			table.clear(actor.boxes)
 			for _, part in actor.model:hit_parts(actor.root) do

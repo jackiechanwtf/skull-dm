@@ -1,3 +1,5 @@
+local Arena=require(script.Parent.Arena)
+local Fx=require(script.Parent.Fx)
 -- Связь с сервером: что отправляем о себе и что делаем с тем, что пришло
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -80,7 +82,11 @@ function Online.new(ctx)
 			event:FireServer("rope", anchor or false)
 		end
 	end
-	ctx.player.utility.on_throw = function(origin, velocity)
+	ctx.player.utility.onBlink=function(look)
+  if self.deployed then event:FireServer("blink",look)
+  elseif ctx.player.rangeHud then ctx.flash:throw(ctx.player.body.pos+Vector3.new(0,.35,0),look*12+Vector3.new(0,2.4,0),true,ctx.player) end
+ end
+ ctx.player.utility.on_throw = function(origin, velocity)
 		if self.deployed then
 			event:FireServer("flash", origin, velocity)
 		end
@@ -109,12 +115,14 @@ function Online:deploy()
 	if self.waiting then
 		return
 	end
-	self.deployed, self.waiting = true, true
-	event:FireServer("deploy", Config.values.skin, Config.values.gun_skin, Skins.wear())
+	Arena.show(self.ctx.player.world,self.arena or 1)
+ self.deployed, self.waiting = true, true
+	event:FireServer("deploy", Config.values.skin, Config.values.gun_skin, Skins.wear(),Config.values.volt)
 end
 
 function Online:leave()
-	self.deployed, self.waiting = false, false
+	Arena.show(self.ctx.player.world,1)
+ self.deployed, self.waiting = false, false
 	event:FireServer("leave")
 end
 
@@ -319,6 +327,32 @@ function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, 
 end
 
 -- чужая граната: дальше она летит у нас точно так же
+function Online:on_orb(origin,velocity)
+ self.ctx.flash:throw(origin,velocity,true)
+end
+function Online:on_blink(id,from,dst)
+ if id==self.me and self.deployed then
+  local p=self.ctx.player
+  p.utility:cancel()
+  if p.sliding then p:end_slide() end
+  if p.wall.riding then p.wall:release() end
+  p.body.pos=dst p.body.vel=Vector3.zero p.body.on_floor=false
+ end
+ for _,at in {from,dst} do Fx.lightning(at,Color3.fromRGB(59,201,255),3) end
+end
+function Online:on_modifier(mult,duration)
+ self.ctx.hud.eventMult=mult self.ctx.hud.eventEnd=os.clock()+duration
+end
+function Online:on_arena(id)
+ self.arena=id
+ if self.deployed then Arena.show(self.ctx.player.world,id) end
+ if self.menu then self.menu:closeVote() end
+end
+function Online:on_ballot(count,left)
+ if not self.deployed or not self.menu then return end
+ if self.ctx.finale.active then self.ctx.finale:stop() end
+ self.menu:voteMap(count,left,function(i) event:FireServer("vote",i) end)
+end
 function Online:on_flash(origin: Vector3, velocity: Vector3)
 	self.ctx.flash:throw(origin, velocity)
 end
@@ -445,8 +479,9 @@ function Online:on_skull_taken(id: number, by: number, value: number?)
 	end
 end
 
-function Online:on_death(victim: number, attacker: number, _at, _from, gun: string?, head: boolean?)
-	local names = self.names
+function Online:on_death(victim: number, attacker: number, _at, _from, gun: string?, head: boolean?,volt)
+ if volt then Fx.lightning(_at,Color3.fromRGB(83,176,255),7) end
+ local names = self.names
 	if names[attacker] and names[victim] then
 		self.ctx.hud:kill_line(names[attacker], names[victim], gun, head == true, attacker == self.me, victim == self.me,
 			self.levels[attacker], self.levels[victim])
@@ -480,7 +515,8 @@ function Online:on_finale(id: number, name: string, skin: number, wear)
 		self.menu:interrupt()
 	end
 	self.ctx.projectiles:clear()
-	finale:start(name, id == self.me, skin, wear)
+	Arena.show(self.ctx.player.world,1)
+ finale:start(name, id == self.me, skin, wear)
 end
 
 function Online:on_new_match()

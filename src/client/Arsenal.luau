@@ -150,10 +150,10 @@ Arsenal.GUNS = {
 		color = Color3.new(1.0, 0.65, 0.1),
 	},
 	doublebarrel = {
-		title = "Double Barrel", price = 16, about = "Two shells at once. Blasts you backwards.",
-		damage = 17, pellets = 10, delay = 0.22, mag = 2, mag_bonus = 0, reload = 1.6, auto = false, range_scale = 1.15,
+		title = "Double Barrel", price = 16, about = "Shoot behind you mid-slide to boost forward.",
+		damage = 17, pellets = 10, delay = 0.22, mag = 2, mag_bonus = 0, reload = 5.2, auto = false, range_scale = 1.15,
 		full = Rules.SG_FULL_RANGE * 1.15, half = Rules.SG_HALF_RANGE * 1.15, floor = 0.3, burst = 2, kick = 1.0,
-		fire = "pellets", pellet_spread = 4.8, pellet_spread_aim = 2.2, pellet_kick = 6.5, shove = 7.0, boom_pitch = 0.82, boom_volume = -11,
+		fire = "pellets", pellet_spread = 4.8, pellet_spread_aim = 2.2, pellet_kick = 6.5, shove = 5.95, boom_pitch = 0.82, boom_volume = -11,
 		ads = 0.2, equip = 0.38, move = 1.0, aim_move = 0.85, hip = 0, fov = 52, weight = 3.0,
 		color = Color3.new(0.95, 0.5, 0.2),
 	},
@@ -204,7 +204,7 @@ Arsenal.GUNS = {
 	bow = {
 		title = "Bow", price = 12, about = "Hold to draw, release to loose. Full draw to the head kills.",
 		damage = 100, min_damage = 35, delay = 0.45, mag = 1, mag_bonus = 0, reload = 0.45, auto = true,
-		fire = "projectile", trigger = "draw", draw = 0.7, min_speed = 30, speed = 64, gravity = 15, life = 3.0,
+		fire = "projectile", trigger = "draw", draw = 0.7, min_speed = 30, speed = 64, gravity = 12.6, drag = .115, life = 3.0,
 		kick = 1.0, full = 200, half = 200, floor = 1.0, burst = 2, equip = 0.3, ads = 0.2, move = 1.08,
 		aim_move = 0.8, hip = 0.8, fov = 54, weight = 0.8,
 		color = Color3.new(0.95, 0.75, 0.35),
@@ -212,7 +212,7 @@ Arsenal.GUNS = {
 	crossbow = {
 		title = "Crossbow", price = 18, about = "Silent bolt. A headshot kills.",
 		damage = 90, delay = 0.5, mag = 1, mag_bonus = 1, reload = 1.45, auto = false, fire = "projectile",
-		speed = 66, gravity = 8, life = 3.0, kick = 1.0, recover = 0.8, full = 200, half = 200, floor = 1.0, burst = 1,
+		speed = 66, gravity = 9.81, drag = .067, life = 3.0, kick = 1.0, recover = 0.8, full = 200, half = 200, floor = 1.0, burst = 1,
 		equip = 0.45, ads = 0.24, move = 1.0, aim_move = 0.75, hip = 1.5, fov = 46, weight = 1.3,
 		color = Color3.new(0.6, 0.9, 0.55),
 	},
@@ -289,4 +289,10 @@ function Arsenal.stats(id: string, spec)
 	}
 end
 
+function Arsenal.arrowStep(pos,velocity,spec,dt)
+ local terminal=Vector3.new(0,-spec.gravity/spec.drag,0)
+ local rel=velocity-terminal
+ local decay=math.exp(-spec.drag*dt)
+ return pos+terminal*dt+rel*((1-decay)/spec.drag),terminal+rel*decay
+end
 return Arsenal

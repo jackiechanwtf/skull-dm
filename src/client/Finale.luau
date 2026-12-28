@@ -1,3 +1,4 @@
+local Theme=require(script.Parent.Theme)
 -- Финал матча: кто-то набрал тридцать убийств. Все в матче видят одно и то же: победитель
 -- поднимает красный череп, сжимает его в кулаке, наливается силой и бьёт кулаком в землю,
 -- от удара разлетается весь город. Карта двигается только у себя на экране и потом
@@ -99,6 +100,12 @@ function Finale:build_actor(skin: number, wear)
 	end
 	local skull = Skulls.build()
 	self.skull = skull
+ local holder=Instance.new("Model")
+ holder.Name="HeldSkull"
+ holder.Parent=self.folder
+ self.held={holder=holder,line=Skulls.outline(holder)}
+ self.held.core,self.held.circles,self.held.lamp=Skulls.glow(holder,.56/1.15)
+ Skulls.pulse(self.held,Vector3.zero,0,0)
 	self.cracks = {}
 	for i, line in { { -0.06, 0.16, 0.6 }, { 0.05, 0.1, -0.8 }, { 0.0, 0.2, 0.15 }, { -0.1, 0.02, -0.4 }, { 0.11, 0.0, 0.9 }, { 0.02, -0.1, -0.2 } } do
 		local crack = Node.box(skull, V(0.016, 0.11, 0.016), V(line[1], line[2], -0.19), C(1.0, 0.5, 0.35))
@@ -248,7 +255,9 @@ function Finale:pose_skull()
 	if t >= T.crush then
 		if skull.visible then
 			skull.visible = false
-			skull:render(CFrame.identity, self.folder)
+			skull:render(CFrame.identity,self.held.holder)
+   self.held.line.Enabled=false
+   Skulls.pulse(self.held,self.hand_at,t,0)
 		end
 		return
 	end
@@ -263,8 +272,10 @@ function Finale:pose_skull()
 	local jitter = V(sin(t * 113), sin(t * 89), 0) * 0.012 * squeeze
 	local at = self.hand_at + V(0, 0.15 - 0.07 * squeeze, 0) + jitter
 	self.skull_at = at
+ self.held.line.Enabled=skull.visible
+ Skulls.pulse(self.held,at,t,appear)
 	skull:render(CFrame.new(at) * rotY(FACE + sin(t * 1.7) * 0.1) * CFrame.Angles(0, 0, sin(t * 67) * 0.1 * squeeze),
-		self.folder)
+		self.held.holder)
 end
 
 -- Раздавил: куски черепа во все стороны, вспышка
@@ -517,6 +528,8 @@ end
 
 function Finale:slam()
 	local at = self.stage + V(-0.1, 0.05, 0.6)
+ Fx.lightning(at,RED,12)
+ self.echoAt=T.slam+.34
 	self.shake = 1.3
 	self.white = 0.95
 	self.sounds.slam:play()
@@ -668,6 +681,7 @@ function Finale:stop()
 	self.model.root:destroy()
 	self.skull:destroy()
 	self.folder:Destroy()
+ self.held=nil
 	self.folder, self.actor_folder, self.model, self.skull = nil, nil, nil, nil
 	Fx.clear()
 	self.ctx.others:set_hidden(false)
@@ -690,7 +704,11 @@ function Finale:step(delta: number): (CFrame, number)
 		self.crushed = true
 		self:crush()
 	end
-	if not self.slammed and t >= T.slam then
+	if self.echoAt and t>=self.echoAt then
+ self.echoAt=nil
+ for i=1,5 do Fx.lightning(self.stage+V(cos(i*1.257)*9,.1,sin(i*1.257)*9),RED,3) end
+ end
+ if not self.slammed and t >= T.slam then
 		self.slammed = true
 		self:slam()
 	end
@@ -741,9 +759,11 @@ function Finale:draw(g)
 	local out = smoothstep(T.out, T.stop - 0.25, t)
 	if out > 0.001 then
 		g:rect(0, 0, g.w, g.h, black, out)
-		g:text(0, g.h / 2 + 4, "NEW MATCH", 46, C(1, 1, 1), smoothstep(T.out + 0.3, T.stop - 0.15, t), "center", g.w, 7)
-		g:text(0, g.h / 2 + 34, `First to {Rules.FINALE_KILLS} kills`, 18, RED,
-			smoothstep(T.out + 0.45, T.stop, t), "center", g.w, 7)
+		for _,p in Theme.Skull do g:rect(g.w/2+3*p[1],g.h/2-88+3*p[2],3*p[3],3*p[4],p[5],out) end
+ g:text(0,g.h/2+44,"NEXT  /  MAP VOTE",18,Theme.Accent,out,"center",g.w,0,Theme.Display)
+ g:text(0, g.h / 2 + 4, if self.mine then "VICTORY" else self.name.." WINS", 46, C(1, 1, 1), smoothstep(T.out + 0.3, T.stop - 0.15, t), "center", g.w, 7)
+		
+
 	end
 end
 

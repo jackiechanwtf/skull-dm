@@ -275,7 +275,7 @@ local function bow(parts, s)
 	if t <= 0 then
 		-- опущенный лук держит одна левая, правая висит и чуть ходит в такт шагам
 		local k = smoothstep(0, 1, s.ready)
-		parts.arrow.visible = s.ammo > 0 and k > 0.6
+		parts.arrow.visible = s.ammo > 0
 		return parts.left_rest, s.free:Lerp(if s.ammo > 0 then nock else back, k)
 	end
 	local hand = keys(t, { { 0.0, back }, { 0.08, back }, { 0.42, s.quiver }, { 0.5, s.quiver }, { 0.88, nock }, { 1.0, nock } })

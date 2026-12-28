@@ -41,5 +41,6 @@ return function(map: Instance)
 		end
 	end
 	data.spawn = data.spawns[1] or data.spawn
-	return world, data
+	require(script.Parent.Arena).build(world)
+ return world, data
 end

@@ -59,6 +59,9 @@ word.TextSize = 18
 word.Text = "LOADING..."
 word.Parent = cover
 loading.Parent = gui
+local badge=require(script.Parent.Previews).logo(cover,0,0,84)
+badge.Position=UDim2.new(.5,-42,.5,-130)
+game:GetService("TweenService"):Create(badge,TweenInfo.new(.7,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Rotation=8}):Play()
 task.wait()
 
 pcall(StarterGui.SetCoreGuiEnabled, StarterGui, Enum.CoreGuiType.All, false)

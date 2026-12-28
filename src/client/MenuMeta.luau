@@ -50,7 +50,7 @@ return function(Menu, kit)
 	end
 
 	local function card(parent, x, y, w, h, edge: Color3?, transparency: number?)
-		local node = frame(parent, x, y, w, h, if edge then PANEL:Lerp(edge, 0.16) else PANEL, transparency or 0.22)
+		local node = frame(parent, x, y, w, h, if edge then Theme.Raised:Lerp(edge, 0.16) else Theme.Raised, transparency or 0.22)
 		corner(node, 14)
 		return node
 	end
@@ -333,32 +333,31 @@ return function(Menu, kit)
 	-- Окно страницы с заголовком и крестиком
 	function Menu:page_window(screen, name: string, w: number, h: number)
 		local panel = self:window(screen, w, h, 0.45)
+		self:mountBack(panel)
 		title(panel, name, 34, 30, 16, 420, 46)
-		self:button(panel, w - 142, 20, 112, 38, "BACK", function()
-			self:close_page()
-		end, 18)
 		return panel
 	end
 
 	function Menu:build_rewards(screen)
-		local panel = self:window(screen, 896, 504, 0.22)
-		title(panel, "Rewards", 32, 24, 21, 220, 42)
-		self:button(panel, 24, 437, 162, 42, "Back", function() self:close_page() end, 16, "center", false, "soft")
+		local panel = self:window(screen, 896, 504, 0.45)
+		corner(frame(panel,204,12,680,480,Theme.Raised,0.48),7)
+		self:mountBack(panel)
+		title(panel, "Rewards", 32, 24, 17, 179, 42)
 		for i, tab in { { "daily", "Daily" }, { "playtime", "Playtime" }, { "levels", "Unlocks" }, { "codes", "Codes" } } do
 			local active = self.rtab == tab[1]
-			self:button(panel, 20, 91 + (i - 1) * 55, 166, 48, tab[2], function()
+			self:button(panel, 20, 91 + (i - 1) * 55, 166, 48, string.upper(tab[2]), function()
 				self.rtab, self.code_message = tab[1], nil
 				self:rebuild()
-			end, 17, "left", active, if not active then "tab" else nil)
+			end, 17, "left", active, if not active then "soft" else nil)
 		end
 		local meta = self.ctx.online.meta
 		local body = frame(panel, 218, 26, 650, 452)
 		if not meta then
-			label(body, "Loading progress…", 16, MUTED, 0, 0, 650, 50)
+			label(body, "Loading progress…", 16, MUTED, 0, 0, 500, 50)
 			return
 		end
 		local function head(name, note)
-			title(body, name, 25, 0, 0, 640, 38)
+			title(body, name, 25, 0, -6, 510, 38)
 			label(body, note, 14, MUTED, 0, 40, 650, 26)
 		end
 		if self.rtab == "daily" then
@@ -463,47 +462,35 @@ return function(Menu, kit)
 	end
 
 	function Menu:build_top(screen)
-		local w, h = 900, 540
-		local panel = self:page_window(screen, "LEADERBOARD", w, h)
-		local online = self.ctx.online
-		local meta = online.meta
-		local left = card(panel, 30, 76, 400, 440, nil, 0.3)
-		bold(label(left, "TOP KILLERS, ALL TIME", 15, ACCENT, 16, 10, 300, 22))
-		for i = 1, 10 do
-			local row = online.top[i]
-			local y = 40 + (i - 1) * 39
-			if i <= 3 then
-				local medal = ({ C(1.0, 0.82, 0.25), C(0.8, 0.84, 0.9), C(0.85, 0.55, 0.3) })[i]
-				local mark = frame(left, 10, y + 4, 4, 28, medal)
-				corner(mark, 2)
-			end
-			label(left, tostring(i), 15, MUTED, 24, y, 30, 36)
-			label(left, if row then row.name else "-", 17, if row then WHITE else MUTED, 56, y, 250, 36)
-			if row then
-				bold(label(left, tostring(row.kills), 17, WHITE, 290, y, 94, 36, "right"))
-			end
-		end
-		local server = card(panel, 442, 76, 428, 260, nil, 0.3)
-		bold(label(server, "THIS SERVER", 15, ACCENT, 16, 10, 300, 22))
-		label(server, "kills", 12, MUTED, 300, 12, 50, 18, "right")
-		label(server, "deaths", 12, MUTED, 356, 12, 56, 18, "right")
-		if #online.scores == 0 then
-			label(server, "Nobody is in the match yet. Press Play", 14, MUTED, 16, 46, 400, 22)
-		end
-		for i, row in online.scores do
-			if i > 6 then
-				break
-			end
-			local y = 36 + (i - 1) * 36
-			level_badge(server, 14, y + 1, 32, online.levels[row[1]] or 1)
-			label(server, if row[1] == online.me then "You" else (online.names[row[1]] or "?"), 16,
-				if row[1] == online.me then ACCENT else WHITE, 56, y, 230, 34)
-			bold(label(server, tostring(row[2]), 16, WHITE, 300, y, 50, 34, "right"))
-			label(server, tostring(row[3] or 0), 16, MUTED, 356, y, 56, 34, "right")
-		end
-		local own = card(panel, 442, 346, 428, 170, nil, 0.3)
-		bold(label(own, "YOUR CAREER", 15, ACCENT, 16, 10, 300, 22))
-		local stats = meta and meta.stats or { kills = 0, deaths = 0, heads = 0, streak = 0, skulls = 0 }
+		local panel=self:page_window(screen,"RANKING",960,564)
+ local online=self.ctx.online
+ local meta=online.meta
+ local all=self.rankAll==true
+ for i,name in {"LIVE MATCH","ALL TIME"} do
+ self:button(panel,24+(i-1)*164,78,156,40,name,function()self.rankAll=i==2 self:rebuild()end,16,"center",all==(i==2))
+ end
+ local rows=if all then online.top else online.scores
+ local left=card(panel,24,132,588,409,Theme.Navy,.05)
+ for i,col in {"#","PLAYER","KILLS",if all then "" else "DEATHS"} do
+ bold(label(left,col,13,MUTED,({18,76,408,494})[i],10,80,22))
+ end
+ if #rows==0 then label(left,if all then "No rankings yet" else "Deploy to join the match",17,MUTED,22,60,512,32) end
+ for i,row in rows do
+ if i>10 then break end
+ local y=38+(i-1)*36
+ local mine=not all and row[1]==online.me
+ if mine then local highlight=frame(left,8,y,572,34,Theme.Accent,.86) corner(highlight,6) end
+ local name=if all then row.name elseif mine then "YOU" else online.names[row[1]] or "?"
+ bold(label(left,string.format("%02d",i),16,if i==1 then ACCENT else MUTED,18,y,44,34))
+ bold(label(left,name,17,if mine then ACCENT else WHITE,76,y,314,34))
+ bold(label(left,tostring(if all then row.kills else row[2]),17,WHITE,408,y,80,34))
+ if not all then label(left,tostring(row[3] or 0),16,MUTED,494,y,80,34) end
+ end
+ local own=card(panel,628,132,308,409,Theme.Navy,.04)
+ bold(label(own,"YOUR CAREER",16,ACCENT,20,14,250,25))
+ require(script.Parent.Previews).logo(own,110,46,88)
+ 
+local stats = meta and meta.stats or { kills = 0, deaths = 0, heads = 0, streak = 0, skulls = 0 }
 		local cells = {
 			{ "Kills", tostring(stats.kills) }, { "Deaths", tostring(stats.deaths) },
 			{ "K / D", ("%.2f"):format(stats.kills / max(stats.deaths, 1)) },
@@ -511,7 +498,7 @@ return function(Menu, kit)
 			{ "Best streak", tostring(stats.streak) }, { "Skulls picked", tostring(stats.skulls) },
 		}
 		for i, cell in cells do
-			local x, y = 16 + ((i - 1) % 3) * 138, 42 + ((i - 1) // 3) * 60
+			local x, y = 20+((i-1)%2)*142, 150+((i-1)//2)*80
 			bold(label(own, cell[2], 24, WHITE, x, y, 130, 28))
 			label(own, cell[1], 12, MUTED, x, y + 30, 130, 18)
 		end

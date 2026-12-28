@@ -47,21 +47,49 @@ function MODELS.launcher(node)
 	neon(node, V(0.035, 0.035, 0.03), V(0, 0, 0.085), C(1.0, 0.15, 0.1))
 end
 
-local function shaft(node, length: number, fletch: Color3)
-	box(node, V(0.018, 0.018, length), Vector3.zero, C(0.72, 0.55, 0.32))
-	box(node, V(0.034, 0.034, 0.06), V(0, 0, -length / 2), C(0.75, 0.77, 0.82)).cf *= rotZ(0.785)
-	box(node, V(0.005, 0.06, 0.09), V(0, 0, length / 2 - 0.04), fletch)
-	box(node, V(0.06, 0.005, 0.09), V(0, 0, length / 2 - 0.04), fletch)
+local function shaft(node,length,tint)
+ -- Local origin is the point of the arrow.
+ box(node,V(.029,.029,length),V(0,0,length/2+.065),C(.87,.86,.75))
+ box(node,V(.036,.036,.13),V(0,0,.136),C(.13,.16,.21))
+ for i=1,4 do
+  local span=.018*i
+  box(node,V(span,span,.024),V(0,0,.021*i),C(.34,.4,.46)).cf*=rotZ(.785)
+ end
+ neon(node,V(.04,.04,.027),V(0,0,.103),tint)
+ for j=0,2 do
+  local a=j*2.0944
+  for i=1,3 do
+   local r=.015+i*.007
+   local f=box(node,V(.012,r*2,.043),V(-math.sin(a)*r,math.cos(a)*r,length-.114+i*.042),tint)
+   f.cf*=rotZ(a)
+  end
+ end
+ neon(node,V(.039,.039,.058),V(0,0,length+.055),tint)
 end
-
 function MODELS.bow(node)
-	shaft(node, 0.55, C(0.85, 0.12, 0.1))
+ shaft(node,.665,C(1,.36,.065))
 end
-
 function MODELS.crossbow(node)
-	shaft(node, 0.34, C(0.3, 0.85, 0.4))
+ shaft(node,.444,C(.13,.85,1))
 end
-
+local function ribbon(projectile)
+ local shaftPart=projectile.node.children[1].part
+ local bow=projectile.kind=="bow"
+ local z=shaftPart.Size.Z*.48
+ local a,b=Instance.new("Attachment"),Instance.new("Attachment")
+ a.Position=V(0,.115,z) b.Position=V(0,-.115,z)
+ a.Parent=shaftPart b.Parent=shaftPart
+ local trail=Instance.new("Trail")
+ trail.Attachment0=a trail.Attachment1=b
+ trail.FaceCamera=true trail.LightEmission=.7 trail.MinLength=.025
+ trail.Lifetime=if bow then .16 else .12
+ trail.MaxLength=if bow then 23 else 17
+ trail.Color=ColorSequence.new(C(1,.98,.85),if bow then C(1,.33,.06) else C(.1,.77,1))
+ trail.WidthScale=NumberSequence.new(1,0)
+ trail.Transparency=NumberSequence.new(.13,1)
+ trail.Parent=shaftPart
+ projectile.ribbon=trail
+end
 -- others: чужие бойцы (для попаданий своих снарядов), player: свой персонаж (для тряски)
 function Projectiles.new(world, folder: Instance, others)
 	local self = setmetatable({
@@ -110,7 +138,8 @@ function Projectiles:fire(kind: string, origin: Vector3, velocity: Vector3, owne
 	}
 	table.insert(self.list, projectile)
 	self:draw(projectile)
-	return pid
+ if spec.drag then ribbon(projectile) end
+ return pid
 end
 
 function Projectiles:draw(projectile)
@@ -138,7 +167,8 @@ end
 local function stick(self, projectile, point: Vector3)
 	projectile.stuck = STUCK_LIFE
 	-- наконечник уходит в стену, хвост торчит
-	projectile.pos = point - projectile.vel.Unit * 0.16
+	if projectile.ribbon then projectile.ribbon.Enabled=false end
+ projectile.pos=point+projectile.vel.Unit*.054
 	self:draw(projectile)
 	self.stick_audio.pitch_scale = Mathx.randf_range(0.9, 1.15)
 	self.stick_audio:play(point, 6, -4, 45)
@@ -162,9 +192,15 @@ end
 local function advance(self, projectile, delta: number): boolean
 	local spec = projectile.spec
 	local from = projectile.pos
-	projectile.vel -= V(0, (spec.gravity or 0) * delta, 0)
-	local to = from + projectile.vel * delta
-	local actor = if projectile.own then self.others:ray(from, to) else nil
+	local to
+ if spec.drag then
+  -- Integrate linear drag and gravity over the same swept segment used for hits.
+  to,projectile.vel=Arsenal.arrowStep(from,projectile.vel,spec,delta)
+ else
+  projectile.vel-=V(0,(spec.gravity or 0)*delta,0)
+  to=from+projectile.vel*delta
+ end
+local actor = if projectile.own then self.others:ray(from, to) else nil
 	local wall = self.world:raycast(from, to)
 	if actor and (not wall or actor.distance < wall.distance) then
 		projectile.pos = actor.position

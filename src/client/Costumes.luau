@@ -1185,7 +1185,7 @@ function head_.demon(model, look, kit)
 		local points = { V(0.085 * s, 0.24, -0.04), V(0.17 * s, 0.33, -0.05), V(0.215 * s, 0.43, -0.02), V(0.19 * s, 0.53, 0.02) }
 		for i = 1, 3 do
 			local w = 0.084 - i * 0.018
-			bar(kit, head, points[i], points[i + 1], w, w, if i == 3 then C(0.9, 0.82, 0.68) else HORN)
+			bar(kit, head, points[i], points[i + 1], w, w, if i == 3 then C(.66,.035,.017) else HORN)
 		end
 		kit.box(head, V(0.07, 0.02, 0.07), V(0.105 * s, 0.262, -0.043), LAVA, { neon = true, rz = -0.7 * s })
 		kit.box(head, V(0.075, 0.04, 0.026), V(0.152 * s, 0.14, 0.01), HIDE, { rz = 0.55 * s })

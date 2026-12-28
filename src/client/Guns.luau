@@ -744,7 +744,23 @@ function Guns.attach(parts, gun: string, equipped)
 	end
 
 	-- прицел: у пулемёта стоит на крышке и ездит с ней, у дигла на планке ствола
-	local sight = equipped.sight
+	if equipped.grip=="wrap" and node then
+ local blade=gun=="katana"
+ for i=0,3 do
+ local size=if blade then V(.043,.047,.013) else V(.079,.012,.075)
+ local pos=if blade then V(0,0,.03+i*.031) else V(0,-.038-i*.018,.026)
+ add(node,size,pos,if i==0 then C(.97,.65,.16) else C(.15,.16,.17),"mod")
+ end end
+ if gun=="revolver" and require(script.Parent.Config).values.volt then
+ add(node,V(.081,.046,.172),V(0,.05,-.161),C(.075,.13,.24),"glass")
+ for _,side in {-1,1} do
+ for i=0,9 do
+ local h=if i<5 then i*.005 else (i-5)*.005
+ neon(node,V(.004,.009,.017),V(.042*side,.043+h,-.096-.014*i),C(.24,.79,1))
+ end end
+ neon(node,V(.084,.051,.009),V(0,.051,-.244),C(.23,.82,1))
+ end
+ local sight = equipped.sight
 	if sight then
 		local parent, top = node, at.top
 		if gun == "lmg" then

@@ -34,7 +34,7 @@ local Rules = {
 	GUARD_WAIT = 3.0,
 	GUARD_REGEN = 20.0,
 
-	CRATE_HP = 2,
+	CRATE_HP = 90,
 	CRATE_RESPAWN = 45.0,
 	MUD_SPEED = 0.55, -- во столько раз медленнее в трясине
 

@@ -3,7 +3,7 @@ local C = {}
 
 C.DEFAULTS = {
 	sens = 1.0, -- чувствительность мыши ( [ и ] прямо в игре )
-	aim_sens = 1.0,
+	aim_sens = 1.0, volt = true,
 	invert_y = false,
 	crosshair = 1, -- номер в C.CROSSHAIRS
 	outline = 1, -- номер в C.OUTLINES
@@ -38,6 +38,7 @@ C.DEFAULTS = {
 	keys_rev = 2, -- чтобы старые сохранения не вернули прежние клавиши по умолчанию
 	-- прицел на экране: длина палок, отступ, толщина, точка и чёрная окантовка
 	cross_dynamic = true,
+	cross_unified = false,
 	cross_size = 8.0,
 	cross_gap = 4.0,
 	cross_width = 2.0,
@@ -80,7 +81,6 @@ C.RESERVED = {
 }
 
 C.keys = {
-	crouch2 = Enum.KeyCode.LeftControl,
 	sens_down = Enum.KeyCode.LeftBracket,
 	sens_up = Enum.KeyCode.RightBracket,
 	bots = Enum.KeyCode.N,
@@ -118,6 +118,16 @@ local KEY_NAMES = {
 function C.key_name(action: string): string
 	local name = C.keys[action].Name
 	return KEY_NAMES[name] or name
+end
+
+-- Запасная клавиша вычисляется заново, чтобы после загрузки не было двух Ctrl.
+local function syncSlideKey()
+	local alt = if C.keys.crouch == Enum.KeyCode.LeftControl then Enum.KeyCode.C else Enum.KeyCode.LeftControl
+	C.keys.crouch2 = nil
+	for _, code in C.keys do
+		if code == alt then return end
+	end
+	C.keys.crouch2 = alt
 end
 
 -- Что сохраняется между заходами: все настройки, скины и назначенные клавиши
@@ -183,6 +193,7 @@ function C.import(data)
 			C.keys[id] = code
 		end
 	end
+	syncSlideKey()
 	-- номера цветов могли остаться от старой версии списка
 	C.values.crosshair = if C.CROSSHAIRS[C.values.crosshair] then C.values.crosshair else 1
 	C.values.outline = if C.OUTLINES[C.values.outline] then C.values.outline else 1
@@ -207,6 +218,7 @@ function C.reset_keys()
 	for _, action in C.ACTIONS do
 		C.keys[action[1]] = action[3]
 	end
+	syncSlideKey()
 end
 
 -- Назначить клавишу. Если она занята, действия меняются клавишами
@@ -215,11 +227,12 @@ function C.bind(action: string, code)
 		return
 	end
 	for other, used in C.keys do
-		if other ~= action and used == code then
+		if other ~= "crouch2" and other ~= action and used == code then
 			C.keys[other] = C.keys[action]
 		end
 	end
 	C.keys[action] = code
+	syncSlideKey()
 end
 
 C.reset_keys()
