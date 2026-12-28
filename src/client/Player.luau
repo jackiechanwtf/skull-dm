@@ -21,7 +21,11 @@ local LEAN_DISTANCE = 0.45
 local LEAN_SPEED = 8.0
 local SLIDE_SPEED = 14.0
 local SLIDE_END_SPEED = 6.3
-local SLIDE_TIME = 0.75
+local SLIDE_TIME = 1.1
+local SLIDE_EXTENSION = 0.25 -- секунды за выстрел прямо назад
+local SLIDE_MAX_TIME = SLIDE_TIME + 2 * SLIDE_EXTENSION
+local SLIDE_RECOIL_MAX = 10 -- м/с сверх скорости подката за оба выстрела
+local SLIDE_RECOIL_DECEL = 6 -- м/с²
 local SLIDE_COOLDOWN = 1.5 -- секунд между подкатами: цепочкой их больше не сделать
 local SLIDE_RECHARGE = 1.0
 local PRESS_BUFFER = 0.25
@@ -76,8 +80,8 @@ function Player.new(world, spawn: Vector3)
 		yaw = 0, pitch = 0, pivot_y = CAMERA_HEIGHT, -- камера
 		model_cf = CFrame.identity, model_yaw = 0,
 		hp = MAX_HP, shield = MAX_SHIELD, target_yaw = 0, sprinting = false, lean = 0, lean_x = 0,
-		sliding = false, slide_time = 0, slide_dir = Vector3.zero, slide_blend = 0, slide_cooldown = 0,
-		slide_boost = SLIDE_SPEED, slide_carry = 0, boost_after = 0, since_slide = 10, slide_key_was = false, press_buffer = 0, shift_was = false,
+		sliding = false, slide_time = 0, slide_duration = SLIDE_TIME, slide_dir = Vector3.zero, slide_blend = 0, slide_cooldown = 0,
+		slide_boost = SLIDE_SPEED, slide_carry = 0, slide_recoil = 0, boost_after = 0, since_slide = 10, slide_key_was = false, press_buffer = 0, shift_was = false,
 		crouching = false, crouch_blend = 0, crouch_held = 0, want_stand = false,
 		shift_from_slide = false, sprint_locked = false, jumps_used = 0, off_floor = 0, jump_buffer = 0,
 		jump_key_was = false, air_speed = SPEED, air_blend = 0, tuck = 0, land = 0,
@@ -93,7 +97,10 @@ function Player.new(world, spawn: Vector3)
 		self:on_footstep(sprint)
 	end
 	self.wall = Wall.new(self)
-	self.slide_audio = Audio.player(Sounds.slide(SLIDE_TIME), -12, "Moves")
+	-- В звуковом атласе длина фрагмента фиксирована. Останавливаем его в end_slide.
+	local scrape = Sounds.slide(0.75)
+	scrape.loop = true
+	self.slide_audio = Audio.player(scrape, -12, "Moves")
 	self.step_sounds = {}
 	for i = 1, 4 do
 		self.step_sounds[i] = Sounds.step()
@@ -516,7 +523,10 @@ function Player:step(delta: number)
 		self.sprint_locked = true
 	end
 
-	self.sprinting = wants_sprint and not self.sliding and not self.crouching and not self.sprint_locked
+	-- ПКМ прерывает спринт, даже если Shift удерживается до или после подката.
+	local kind = self.weapon.item.kind
+	local aiming = kind ~= "potion" and kind ~= "katana" and Input.aim() and not utility:busy()
+	self.sprinting = wants_sprint and not aiming and not self.sliding and not self.crouching and not self.sprint_locked
 		and not wall:busy() and not self.weapon:drinking() and not utility:pulling()
 
 	if wall.riding then
@@ -528,14 +538,16 @@ function Player:step(delta: number)
 				self.slide_dir = rotY(clamp(angle, -SLIDE_STEER * delta, SLIDE_STEER * delta)):VectorToWorldSpace(self.slide_dir)
 			end
 		end
-		local t = min(self.slide_time / SLIDE_TIME, 1)
+		local t = min(self.slide_time / self.slide_duration, 1)
 		local speed = lerp(self.slide_boost, SLIDE_END_SPEED, t * t)
-		if self.slide_time > SLIDE_TIME then
+		if self.slide_time > self.slide_duration then
 			speed = 4
 		end
 		speed *= self.perks:more("slide", Perks.STEP.slide) * self.perks:more("speed", Perks.STEP.speed * 0.6) * self:drag() * self.utility:slide_mult()
 		-- влетел в подкат быстрее обычного: излишек едет вместе с тобой
 		speed += self.slide_carry * (1 - 0.3 * t)
+		self.slide_recoil = max(0, self.slide_recoil - SLIDE_RECOIL_DECEL * delta)
+		speed += self.slide_recoil
 		body.vel = V(self.slide_dir.X * speed, body.vel.Y, self.slide_dir.Z * speed)
 	elseif not airborne then
 		local speed
@@ -688,7 +700,7 @@ function Player:update_stance(delta: number, direction: Vector3)
 		if pressed then
 			self.press_buffer = 0
 			self:finish_slide(false)
-		elseif self.slide_time >= SLIDE_TIME then
+		elseif self.slide_time >= self.slide_duration then
 			self:finish_slide(key)
 		end
 	elseif self.press_buffer > 0 and on_floor then
@@ -815,6 +827,8 @@ function Player:start_slide(direction: Vector3)
 	self.sprinting = false
 	self.sliding = true
 	self.slide_time = 0
+	self.slide_duration = SLIDE_TIME
+	self.slide_recoil = 0
 	self.slide_dir = direction
 	self.slide_boost = lerp(SPRINT_SPEED + 0.5, SLIDE_SPEED, clamp(self.since_slide / SLIDE_RECHARGE, 0, 1))
 	local pace = Vector2.new(self.body.vel.X, self.body.vel.Z).Magnitude
@@ -823,8 +837,28 @@ function Player:start_slide(direction: Vector3)
 	self.slide_audio:play()
 end
 
+-- Пока скользим, отдача не ставит на ноги. Только проекция вдоль движения
+-- добавляет скорость и время, в том числе при выстреле в конце подката.
+function Player:shotgun_recoil(forward: Vector3, force: number)
+	if self.sliding and (self.body.on_floor or self.off_floor <= COYOTE_TIME) then
+		local impulse = -forward:Dot(self.slide_dir) * force
+		if impulse <= 0.01 or self.slide_time >= self.slide_duration then
+			return
+		end
+		self.slide_duration = min(SLIDE_MAX_TIME, self.slide_duration + SLIDE_EXTENSION * (impulse / force))
+		local gain = min(impulse, SLIDE_RECOIL_MAX - self.slide_recoil)
+		self.slide_recoil += gain
+		-- Выстрел идёт после шага движения. Импульс нужен и при прыжке на следующем шаге.
+		self.body.vel += self.slide_dir * gain
+		return
+	end
+	local back = -forward * force
+	self:push(V(back.X, max(back.Y, 0) + 2.2, back.Z))
+end
+
 function Player:end_slide()
 	self.sliding = false
+	self.slide_recoil = 0
 	self.shift_from_slide = true
 	self.slide_cooldown = SLIDE_COOLDOWN
 	self.since_slide = 0

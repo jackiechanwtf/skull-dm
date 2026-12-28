@@ -1,3 +1,4 @@
+local Arena=require(script.Parent.Arena)
 -- Инвентарь на 5 ячеек, стрельба, отдача, тряска камеры и анимации рук (weapon.gd)
 local Mathx = require(script.Parent.Mathx)
 local Perks = require(script.Parent.Perks)
@@ -59,6 +60,8 @@ local FOV_AIM = 50.0
 local FOV_SPRINT = 84.0
 local FOV_STIM = 100.0 -- под стимулятором картинка растягивается
 local FOV_SLIDE = 92.0
+local SLIDE_AIM_TIME = 0.09
+local studio = game:GetService("RunService"):IsStudio()
 local SLIDE_ROLL = 3.0
 local LEAN_ROLL = 6.0
 
@@ -284,6 +287,7 @@ end
 function Weapon:set_mods(id: string, equipped)
 	local clean = Mods.clean(id, equipped)
 	if Mods.same(clean, self.mods[id]) then
+ if id=="revolver" and self.items[id] and self.voltShown~=Config.values.volt then Guns.attach(self.items[id].parts,id,clean) self.voltShown=Config.values.volt end
 		return false
 	end
 	self.mods[id] = clean
@@ -291,6 +295,7 @@ function Weapon:set_mods(id: string, equipped)
 	self.specs[id] = spec
 	local item = self.items[id]
 	Guns.attach(item.parts, id, clean)
+ if id=="revolver" then self.voltShown=Config.values.volt end
 	item.equip_time = spec.equip
 	local size = spec.mag + self.player.perks:mag_extra(spec.mag_bonus)
 	-- смена обвеса посреди жизни не добавляет тяжёлых патронов
@@ -597,17 +602,26 @@ function Weapon:step(delta: number)
 	local player = self.player
 	local model = player.model
 	local active = Input.captured() and not player.dead
-	local sprinting = player.sprinting
+	-- Удержание Shift не блокирует повторные нажатия ПКМ в подкате.
+	local sprinting = player.sprinting and not player.sliding
 	-- на крюке и под стимулятором не постреляешь
-	local hooked = player.utility:busy()
+	local hooked = player.utility:busy() or player.utility.waitRelease==true
 	local firing = active and not sprinting and not hooked and Input.fire()
 	-- у катаны кнопка прицела это выпад, а не прицел
-	local aim_key = active and not sprinting and not hooked and Input.aim()
-	self.aiming = aim_key and self.item.kind ~= "potion" and self.item.kind ~= "katana"
+	local aimDown = Input.aim()
+	local aim_key = active and not sprinting and not hooked and aimDown
+	local can_aim = self.item.kind ~= "potion" and self.item.kind ~= "katana"
+	self.aiming = aim_key and can_aim
 	-- вскинуть ствол к глазу стоит времени: у каждой пушки своего, обвесы его меняют
 	local held = self.specs[self.item.kind]
 	local ads_time = if held then held.ads else 0.2
-	self.ads = Mathx.move_toward(self.ads, if self.aiming then 1 else 0, delta / (if self.aiming then ads_time else ads_time * 0.6))
+	if player.sliding and can_aim then
+		-- Каждое нажатие и отпускание меняет направление зума прямо в движении.
+		-- Можно снова приблизить, пока предыдущий переход ещё не закончился.
+		self.ads = Mathx.move_toward(self.ads, if self.aiming then 1 else 0, delta / SLIDE_AIM_TIME)
+	else
+		self.ads = Mathx.move_toward(self.ads, if self.aiming then 1 else 0, delta / (if self.aiming then ads_time else ads_time * 0.6))
+	end
 	self.ads_k = self.ads * self.ads * (3 - 2 * self.ads)
 
 	for i = 1, 5 do
@@ -706,6 +720,19 @@ function Weapon:step(delta: number)
 	model.aim_pitch = player.pitch * self.pitch_share
 
 	self:shake_camera(delta)
+	if studio then
+		if player.sliding and (not self.wasSliding or self.slideAimDown ~= aimDown or self.slideZoomed ~= (self.ads_k >= 1)) then
+			print("[SlideAim]", self.item.kind, "t", math.round(player.slide_time * 1000), "input", aimDown,
+				"active", active, "busy", hooked, "aim", self.aiming, "FOV", math.round(self.cam_fov))
+		elseif self.wasSliding and not player.sliding then
+			print("[SlideAim] end", math.round(player.slide_time * 1000), "ms", "input", aimDown)
+		elseif not player.sliding and aimDown and not self.slideAimDown then
+			print("[SlideAim] outside", "sprinting", sprinting, "aim", self.aiming)
+		end
+		self.wasSliding = player.sliding
+		self.slideAimDown = aimDown
+		self.slideZoomed = self.ads_k >= 1
+	end
 	self.full_hint -= delta
 	self.lobby_blend = move_toward(self.lobby_blend, if self.lobby ~= "" then 1 else 0, delta * 3)
 	if self.lobby ~= "" then
@@ -1029,7 +1056,7 @@ function Weapon:shake_camera(delta: number)
 	local wall = player.wall
 	local values = Config.values
 	local wide = if player.sprinting or wall.riding then FOV_SPRINT else FOV_NORMAL
-	if player.sliding then
+	if player.sliding and not self.aiming then
 		wide = FOV_SLIDE
 	end
 	if player.utility.boost > 0 then
@@ -1051,6 +1078,8 @@ function Weapon:shake_camera(delta: number)
 	if first and spec.sight == "scope" then
 		aim_fov *= 0.68
 	end
+	-- Плавно усиливаем зум и на широких прицелах от третьего лица.
+	aim_fov = lerp(aim_fov, min(aim_fov * 0.9, values.fov * 0.8), slide)
 	self.fov_wide = lerp(self.fov_wide, wide + extra, 1 - math.exp(-18 * delta))
 	self.fov = lerp(self.fov_wide, aim_fov, self.ads_k)
 	local lean_x, lean = player.lean_x, player.lean
@@ -1088,7 +1117,7 @@ function Weapon:shake_camera(delta: number)
 	self.cam_rot = euler(
 		rad(kick.X - 0.8 * blend + 0.2 * sway),
 		rad(kick.Y + 0.35 * sway),
-		rad((self.roll * 0.45 + randf_range(-0.12, 0.12) * s) * power - lean * LEAN_ROLL + slide * SLIDE_ROLL
+		rad((self.roll * 0.45 + randf_range(-0.12, 0.12) * s) * power - lean * LEAN_ROLL + slide * SLIDE_ROLL * (1 - self.ads_k)
 			+ wall.side * wall.blend * WALL_ROLL
 			+ side * 0.3 * bob + kick.Z + 1.5 * blend + 0.5 * sway))
 end
@@ -1360,10 +1389,13 @@ function Weapon:pose_gun(engaged: boolean)
 	position += V(0, self.mag_bump * 0.05, 0)
 	-- в меню оружие держат поперёк груди: видно бок и раскраску
 	if self.lobby_blend > 0 then
-		local across = euler(self.lobby_shape.Y, 1.35, 0)
+		local cycle=os.clock()%11
+  local inspect=if self.lobby=="rest" then math.sin(math.pi*math.clamp((cycle-4)/3.6,0,1))^2 else 0
+  local sway=math.sin(os.clock()*.87)
+  local across=euler(self.lobby_shape.Y+.27*inspect,1.35+.19*sway-.5*inspect,inspect*.58*math.sin(cycle*2.7))
 		basis = basis:Lerp(model.tilt:Inverse() * across, self.lobby_blend)
 		local breathe = sin(model.breath - 0.7) * 0.014
-		position = position:Lerp(V(0.06, self.lobby_shape.X + breathe, -0.3), self.lobby_blend)
+		position = position:Lerp(V(.06+.048*sway,self.lobby_shape.X+breathe+.14*inspect,-.3-.095*inspect), self.lobby_blend)
 	end
 	local wall = player.wall
 	if wall.side > 0 then
@@ -1443,13 +1475,25 @@ function Weapon:pose_arms()
 	model.rope_hand = nil
 	if akimbo then
 		-- занятая рука отпускает свой ствол
-		local busy = utility.inject ~= nil or (not on_wall and utility:holding() and self.reload_left <= 0)
+		local busy = utility:blinkReady() or (utility.thrown or 0)>0 or utility.inject ~= nil or (not on_wall and utility:holding() and self.reload_left <= 0)
 		local leaning = on_wall and wall.blend >= 0.5
 		parts.guns[2].visible = not busy and not (leaning and wall.side < 0)
 		parts.guns[1].visible = not (leaning and wall.side > 0)
 	end
-	if utility.inject then
-		-- левая занята шприцем, оружие в правой
+	model.blinkHand=nil
+ if utility:blinkReady() or (utility.thrown or 0)>0 then
+  local t=math.clamp((utility.thrown or 0)/.24,0,1)
+  local hand=if Input.aim() then V(-.28,.49,-.36) else V(-.29,.29,-.39)
+  if t>0 then hand=V(-.32,.19+.29*t,-.26-.28*t) end
+  model.blinkHand=hand
+  self.item.parts.left_hand.visible=false
+  self.wall_hand.visible=true self.wall_hand.cf=CFrame.new(hand)
+  model:reach_arm(1,hand)
+  model:reach_arm(2,gun.cf:PointToWorldSpace(self.right_pos))
+  return
+ end
+ if utility.inject then
+  -- левая занята шприцем, оружие в правой
 		local hand, turn = utility:pose_syringe(gun.cf:PointToWorldSpace(self.left_pos))
 		self.item.parts.left_hand.visible = false
 		self.wall_hand.visible = true
@@ -2245,10 +2289,8 @@ function Weapon:shoot_pellets()
 	self.boom_audio.volume_db = spec.boom_volume or SG_VOLUME
 	self.boom_audio.pitch_scale = randf_range(0.95, 1.04) * (spec.boom_pitch or 1)
 	self.boom_audio:play()
-	-- двустволка отбрасывает назад; выстрелил под ноги в прыжке: подлетел
 	if spec.shove then
-		local back = -view.LookVector * spec.shove
-		player:push(V(back.X, max(back.Y, 0) + 2.2, back.Z))
+		player:shotgun_recoil(view.LookVector, spec.shove)
 	end
 end
 
@@ -2326,10 +2368,8 @@ function Weapon:melee_hit()
 	local ahead = Mathx.normalized(Mathx.flat(view.LookVector))
 	local hits, list = {}, {}
 	for _, actor in self.bots:targets() do
-		local center = actor.pos + V(0, 0.2, 0)
-		local way = center - chest
-		if way.Magnitude <= spec.range + 0.35 and (way.Magnitude < 0.9 or Mathx.normalized(Mathx.flat(way)):Dot(ahead) > 0.3)
-			and not player.world:raycast(chest, center) then
+		local center=Arena.blade(chest,view.LookVector,actor.pos,spec.range,player.world)
+  if center then
 			table.insert(hits, actor)
 			table.insert(list, { actor.id, center })
 		end
@@ -2482,7 +2522,16 @@ function Weapon:hit(target, damage: number, head: boolean, point: Vector3, heavy
 		end
 	end
 	local had_shield = target.shield > 0
-	target:take_damage(damage)
+	if target.dummy then
+  target:take_damage(damage)
+  if self.player.rangeHud then
+   self.player.rangeHud:say((if head then "HEAD   " else "HIT   ")..math.round(damage).." DMG")
+   if target.hp==0 then
+    self.player.rangeHud:kill_confirm("Training dummy",head)
+    if self.item.kind=="revolver" and Config.values.volt then Fx.lightning(target.pos,Color3.fromRGB(90,185,255),5) end
+   end
+  end
+ else target:take_damage(damage) end
 	local broke = had_shield and target.shield <= 0
 	self.combo = if self.combo_left > 0 and target == self.combo_target then self.combo + 1 else 0
 	self.combo_left = COMBO_TIME

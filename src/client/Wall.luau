@@ -112,6 +112,7 @@ function Wall:jump()
 		out = out.Unit * CARRY
 	end
 	self.player.body.vel = out + UP * JUMP_UP
+ self.wind=.28 self.windAt=self.player.body.pos
 	self.player.air_speed = out.Magnitude
 	self.player.jumps_used = 1
 	self.kick.pitch_scale = Mathx.randf_range(0.93, 1.07)
@@ -211,6 +212,20 @@ end
 
 -- Искры и свет у руки, плавный переход в позу
 function Wall:effects(delta: number)
+ if (self.wind or 0)>0 then
+  self.wind-=delta
+  local p=self.player.body.pos
+  if (p-self.windAt).Magnitude>.14 then
+   local dir=self.player.body.vel:Cross(Vector3.yAxis)
+   if dir.Magnitude>.01 then
+    for _,k in {-1,1} do
+     local side=dir.Unit*.27*k+Vector3.new(0,-.45,0)
+     Fx.streak(self.windAt+side,p+side,Color3.fromRGB(190,230,252),.021,.17)
+    end
+   end
+   self.windAt=p
+  end
+ end
 	self.blend = Mathx.move_toward(self.blend, if self.riding then 1 else 0, delta * 9)
 	if not self.riding then
 		self.glow(nil, 0)

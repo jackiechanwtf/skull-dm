@@ -133,7 +133,7 @@ return function(Menu, kit)
 			-- выпавший набор целиком, а пока не открывали, тот, на который нажали
 			local case = self.case
 			if case and case.state == "done" and case.index then
-				skin, wear = case.index, if case.effect then { effect = case.effect } else {}
+				skin, wear = case.index, if case.effect and Skins.CHARACTERS[case.index].items.head~="demon" then { effect = case.effect } else {}
 			elseif case and case.peek then
 				skin, wear = case.peek, {}
 			end
@@ -167,7 +167,9 @@ return function(Menu, kit)
 		local name, edge
 		if self.page == "cases" then
 			name, edge = "cases", CASE_PANEL
-		elseif self.page == "shop" and self.closet == "outfit" then
+		elseif self.page=="shop" and self.closet=="character" then
+ name,edge="cases",514
+ elseif self.page == "shop" and self.closet == "outfit" then
 			name, edge = self.slot or "head", 540
 			-- с эффектом камера отходит и смотрит выше, чтобы было видно и его
 			if name == "head" then
@@ -346,10 +348,18 @@ return function(Menu, kit)
 			end
 		end
 		local order = {}
-		for i = 1, #list do
-			order[i] = i
-		end
-		local function rank(i: number): number
+		local grades={"all","basic","common","rare","epic","legendary","reward"}
+ local stock={"ALL ITEMS","OWNED","NOT OWNED"}
+ local grade=grades[menu.grade or 1]
+ local mode=menu.stock or 1
+ menu:button(screen,56,146,212,34,"RARITY   /   "..string.upper(grade),function()
+ menu.grade=(menu.grade or 1)%#grades+1 menu:rebuild() end,14)
+ menu:button(screen,276,146,214,34,stock[mode],function() menu.stock=mode%3+1 menu:rebuild() end,14)
+ for i=1,#list do
+ local r=if character then Skins.set_rarity(i) else set_rarity(kind,i)
+ if (grade=="all" or grade==r) and (mode==1 or (mode==2)==menu:skin_owned(kind,i)) then table.insert(order,i) end
+ end
+local function rank(i: number): number
 			local look = list[i]
 			if character then
 				return RANK[Skins.set_rarity(i)] * 1000 + (look.level or 0)
@@ -365,11 +375,12 @@ return function(Menu, kit)
 		end)
 		local picture = if character then 116 else 74
 		local row = picture + 48
-		local full = ceil(#list / 3) * row - 6
+		local full = max(1,ceil(#order / 3)) * row - 6
 		-- под списком: у оружия выбор ствола, потом описание и кнопки
 		local under = if character then 140 else 154
-		local height = min(full, floor(menu.h) - 146 - under - 20)
-		local scroll = menu:card_list(screen, kind, 56, 146, 434, height, full)
+		local height = min(full, floor(menu.h) - 190 - under - 20)
+		local scroll = menu:card_list(screen, kind, 56, 190, 434, height, full)
+ if #order==0 then label(scroll,"No matching skins",16,MUTED,12,16,385,36) end
 		for slot, i in order do
 			local look = list[i]
 			local x, y = ((slot - 1) % 3) * 147, floor((slot - 1) / 3) * row
@@ -408,7 +419,7 @@ return function(Menu, kit)
 				price_tag(card, 8, line - 2, Skins.price(kind, i), WHITE, 13)
 			end
 		end
-		local y = 146 + height + 8
+		local y = 190 + height + 8
 		if not character then
 			label(screen, "Show on:", 15, MUTED, 56, y, 80, 30)
 			for i = 1, 2 do
@@ -621,21 +632,20 @@ return function(Menu, kit)
 	end
 
 	function Menu:build_shop(screen)
-		Theme.glass(frame(screen, 34, 24, 480, self.h - 34, PANEL, 0.16), 24)
-		title(screen, "Skin shop", 31, 56, 38, 214, 46)
+		local shop = Theme.glass(frame(screen, 34, 24, 480, self.h - 34, PANEL, 0.16), 24)
+		self:mountBack(shop)
+		title(shop, "SHOP", 32, 22, 15, 146, 46)
 		local profile = self.ctx.online.profile
-		skull_icon(screen, 382, 62, 0.9)
-		bold(label(screen, if profile.loaded then tostring(profile.skulls) else "...", 18, Theme.Gold, 406, 42, 84, 40))
+		skull_icon(shop, 217, 38, 0.9)
+		bold(label(shop, if profile.loaded then tostring(profile.skulls) else "...", 18, Theme.Gold, 238, 18, 96, 40))
 		for i, entry in TABS do
-			self:button(screen, 56 + (i - 1) * 146, 100, 142, 38, entry[2], function()
+			self:button(screen, 56 + (i - 1) * 146, 100, 142, 38, string.upper(entry[2]), function()
 				self:set_closet(entry[1])
 				self:rebuild()
 			end, 16, "center", self.closet == entry[1], if self.closet ~= entry[1] then "soft" else nil)
 		end
-		local y = (if self.closet == "outfit" then build_outfit else build_sets)(self, screen)
-		self:button(screen, 56, y, 434, 36, "BACK", function()
-			self:close_page()
-		end, 18)
+		local build = if self.closet == "outfit" then build_outfit else build_sets
+		build(self, screen)
 	end
 
 	-- Кейсы ----------------------------------------------------------------
@@ -696,6 +706,14 @@ return function(Menu, kit)
 		end
 		if case.amount > 1 then
 			case.state, case.page = "done", 1
+ local best=0
+ for i,d in case.results do
+ local rank=if d.effect then 3 elseif d.rarity=="legendary" then 2 elseif d.rarity=="epic" then 1 else 0
+ if rank>best then
+ best=rank case.index,case.effect,case.rarity,case.chosen=d.index,d.effect,d.rarity,i
+ case.reveal=true
+ end end
+ if best>0 then self:preview_skin() self:face_closet() end
 			sound(self, "jackpot")
 			self:rebuild()
 			return
@@ -753,7 +771,7 @@ return function(Menu, kit)
 			end
 		elseif case.state == "spin" then
 			case.t = min(case.t + delta / SPIN, 1)
-			case.at = case.goal * (1 - (1 - case.t) ^ 3.6)
+			case.at = case.goal * (1 - (1 - case.t) ^ 4.2)
 			if case.strip then
 				case.strip.Position = UDim2.fromOffset(floor(-case.at), 0)
 				self:reel_pictures()
@@ -764,6 +782,7 @@ return function(Menu, kit)
 				sound(self, "tick")
 			end
 			if case.t >= 1 then
+ case.reveal=case.effect or case.rarity=="epic" or case.rarity=="legendary"
 				case.state = "done"
 				sound(self, "jackpot")
 				if case.effect or case.rarity == "legendary" then
@@ -850,12 +869,7 @@ return function(Menu, kit)
 		else
 			label(panel, "Select a set to preview it", 14, MUTED, 286, 445, 410, 37, "right")
 		end
-		menu:button(panel, 20, 504, 472, 62, "Back to cases", function()
-			menu.case = { state = "idle" }
-			menu:preview_skin()
-			menu:rebuild()
-		end, 20, "center", true)
-		menu:button(panel, 504, 504, 196, 62, "Close", function() menu:close_page() end, 18)
+
 	end
 
 	function Menu:build_cases(screen)
@@ -863,31 +877,44 @@ return function(Menu, kit)
 		local case = self.case or { state = "idle" }
 		self.case = case
 		local busy = case.state == "waiting" or case.state == "spin"
-		local panel = frame(screen, 40, floor((self.h - 648) / 2) + 28, 720, 592, PANEL, 0.16)
+ if case.reveal and case.state=="done" and case.index then
+ local item=Skins.CHARACTERS[case.index]
+ local style=Cases.style(if case.effect then "unusual" else case.rarity)
+ local pane=frame(screen,40,floor(self.h/2)-174,578,348,PANEL,.07)
+ Theme.glass(pane,10) self:mountBack(pane)
+ title(pane,"CASE DROP",26,24,16,306,42)
+ bold(label(pane,style.title,19,style.color,26,94,510,28))
+ title(pane,if case.effect then unusual_name(item.items.head,case.effect) else item.name,32,24,131,522,62)
+ label(pane,"Drag the character to rotate",16,MUTED,26,202,520,30)
+ self:button(pane,24,267,530,56,"CONTINUE",function() case.reveal=nil self:rebuild() end,19)
+ return
+ end
+ local panel = frame(screen, 40, floor((self.h - 648) / 2) + 28, 720, 592, PANEL, 0.16)
 		panel.Active = true
 		Theme.glass(panel, 22)
+		self:mountBack(panel)
 		local unusual = Cases.style("unusual")
 		local gap = if Input.touch then 24 else 0
-		title(panel, "Skin cases", 32, 30 + gap, 8, 420, 46)
-		label(panel, "One complete outfit per case", 14, MUTED, 30 + gap, 51, 310, 20)
+		title(panel, "CASES", 32, 24 + gap, 15, 180, 46)
+		
 		-- банк
-		local bank = frame(panel, 510, 12, 190, 56, BLACK, 0.55)
+		local bank = frame(panel, 394, 10, 178, 56, Theme.Raised, 0.12)
 		corner(bank, 14)
 		skull_icon(bank, 34, 27, 1.5)
 		local shown = if busy and case.amount == 1 then case.skulls else profile.skulls
-		bold(label(bank, tostring(shown), 26, WHITE, 66, 4, 116, 32))
-		label(bank, "skulls", 12, MUTED, 66, 34, 100, 16)
+		bold(label(bank, tostring(shown), 26, WHITE, 66, 12, 104, 32))
+		
 
 		if case.state == "done" and #case.results > 1 then
 			batch_results(self, panel, case)
 			return
 		end
-		self:button(panel, 372, 18, 122, 40, if case.odds then "Hide odds" else "View odds", function()
+		self:button(panel, 252, 18, 126, 40, if case.odds then "Hide odds" else "View odds", function()
 			case.odds = not case.odds
 			self:rebuild()
 		end, 15, "center", case.odds)
 		-- лента
-		local reel = frame(panel, 20, 80, REEL_W, CARD_H + 14, BLACK, 0.4)
+		local reel = frame(panel, 20, 80, REEL_W, CARD_H + 14, Theme.Raised, 0.22)
 		reel.ClipsDescendants = true
 		corner(reel, 14)
 		local strip = reel
@@ -924,7 +951,7 @@ return function(Menu, kit)
 
 		-- что выпало
 		local y = 248
-		local result = frame(panel, 20, y, REEL_W, 72, BLACK, 0.55)
+		local result = frame(panel, 20, y, REEL_W, 72, Theme.Raised, 0.12)
 		corner(result, 14)
 		if case.state == "done" then
 			local index = case.index
@@ -997,8 +1024,8 @@ return function(Menu, kit)
 			local name = bold(label(tile, Skins.CHARACTERS[i].name, 12, WHITE, 3, 4, 86, 17, "center"))
 			name.TextTruncate = Enum.TextTruncate.AtEnd
 			bold(label(tile, if case.odds then string.format("%.2f%%", entry.chance) elseif mine then "Owned" else entry.odds.title, 11,
-				if chosen then WHITE elseif mine then GOOD else MUTED, 3, 23, 86, 14, "center"))
-			corner(frame(tile, 7, 29, 5, 5, entry.odds.color), 3)
+				if chosen then Theme.Highlight elseif mine then GOOD else entry.odds.color, 3, 23, 86, 14, "center"))
+			
 		end
 		bold(label(panel, `Collection    {have} / {#inside}`, 14, ACCENT, 24, y, 238, 20))
 		if case.odds then
@@ -1025,11 +1052,11 @@ return function(Menu, kit)
 		end
 		local amount = case.amount or 1
 		local price = Cases.PRICE * amount
-		self:button(panel, 20, 512, 470, 58, if busy then "Opening…" else `Open {amount}   ·   {price} skulls`, function()
+		self:button(panel, 20, 512, if busy and amount > 1 then 470 else 680, 58, if busy then "Opening…" else `Open {amount}   ·   {price} skulls`, function()
 			self:open_case()
 		end, 21, "center", not busy and price <= profile.skulls)
-		self:button(panel, 500, 512, 200, 58, if busy and amount > 1 then "Stop after batch" else "Back", function()
-			self:close_page()
-		end, 16)
+		if busy and amount > 1 then
+			self:button(panel,500,512,200,58,"Stop after batch",function() self:close_page() end,16)
+		end
 	end
 end

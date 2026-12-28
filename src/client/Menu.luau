@@ -1,3 +1,4 @@
+local Arena=require(script.Parent.Arena)
 -- Хаб с кнопкой Play, меню матча на M, настройки и гардероб.
 -- Мир общий, поэтому меню матча его не останавливает
 local TweenService = game:GetService("TweenService")
@@ -35,7 +36,7 @@ local BLACK = C(0, 0, 0)
 local INTRO_TIME = 0.6
 -- где стоит камера меню и куда смотрит (от персонажа), угол обзора
 local VIEWS = {
-	main = { V(-0.3, 0.34, 4.24), V(0, 0.05, 0), 40 },
+	main = { V(-0.3, 0.34, 4.45), V(({-0.57,0,-0.36})[Theme.Edition], -0.02, 0), 40 },
 	character = { V(-0.4, 0.28, 4.1), V(-0.72, 0.13, 0), 40 },
 	weapon = { V(-0.1, 0.55, 2.5), V(-0.34, 0.2, 0), 38 },
 }
@@ -46,7 +47,7 @@ local GOOD = C(0.5, 0.92, 0.55)
 local BAD = C(1.0, 0.45, 0.38)
 local LIST_W = 340
 local TAB_SHORT = { rifles = "Rifles", small = "Sidearms", shotguns = "Shotguns", machine = "Machine", heavy = "Heavy", special = "Special" }
-local TABS = { { "game", "General" }, { "aim", "Reticle" }, { "keys", "Controls" }, { "camera", "Camera" }, { "video", "Video" }, { "sound", "Audio" } }
+local TABS = { { "game", "Gameplay" }, { "aim", "Crosshair" }, { "keys", "Controls" }, { "camera", "Camera" }, { "video", "Video" }, { "sound", "Audio" } }
 -- готовые положения камеры: название, расстояние, вбок, высота
 local PRESETS = { { "Default", 2.1, 0.9, 0.05 }, { "Close", 1.6, 0.75, 0.05 }, { "Far", 4.6, 1.3, 0.2 }, { "Centered", 3.4, 0, 0.5 } }
 
@@ -70,7 +71,7 @@ local function frame(parent, x, y, w, h, color: Color3?, transparency: number?)
 end
 
 local function corner(object, radius: number)
-	make("UICorner", object, { CornerRadius = UDim.new(0, radius) })
+	make("UICorner", object, { CornerRadius = UDim.new(0, math.min(radius,7)) })
 end
 
 local function label(parent, text: string, size: number, color: Color3, x, y, w, h, align: string?)
@@ -93,7 +94,7 @@ local function skull_icon(parent, x: number, y: number, k: number)
 end
 
 local function title(parent, text: string, size: number, x, y, w, h)
-	local node = label(parent, text, size, WHITE, x, y, w, h)
+	local node = label(parent, if size >= 26 then string.upper(text) else text, size, WHITE, x, y, w, h)
 	node.FontFace = Theme.Display
 	return node
 end
@@ -184,7 +185,7 @@ function Menu.new(ctx)
 	focus.Enabled = false
 	focus.FocusDistance = (VIEWS.main[1] - VIEWS.main[2]).Magnitude * Mathx.S
 	focus.InFocusRadius = 1.15 * Mathx.S
-	focus.NearIntensity, focus.FarIntensity = 0, 0.42
+	focus.NearIntensity, focus.FarIntensity = 0, 0.60
 	focus.Parent = workspace.CurrentCamera
 	self.lobbyFocus = focus
 
@@ -209,7 +210,7 @@ function Menu:resize(viewport: Vector2)
 end
 
 -- Центрированные окна используют свободное место над заголовком под системную панель.
-local PAGE_HEIGHT = { pause = 478, settings = 560, utility = 540, quests = 450, rewards = 504, top = 540, cases = 592 }
+local PAGE_HEIGHT = { pause = 478, settings = 560, utility = 540, quests = 450, rewards = 504, top = 564, cases = 592 }
 
 -- Заново строит открытый экран (после смены размера окна или настройки)
 function Menu:rebuild()
@@ -236,7 +237,8 @@ function Menu:rebuild()
 	if name ~= "main" then
 		local inset = GuiService:GetGuiInset()
 		local space = if name == "shop" then 24 else max(0, (self.h - (PAGE_HEIGHT[name] or 648)) / 2)
-		top = max(0, math.ceil(inset.Y / self.k) + 4 - space) / (1 - space / self.h)
+		local safe = math.ceil(inset.Y / self.k) + 6
+		top = max(0, safe - space) / (1 - space / self.h)
 		if top > 0 then
 			make("UIScale", screen, { Scale = 1 - top / self.h })
 		end
@@ -496,6 +498,7 @@ function Menu:interrupt()
 end
 
 function Menu:to_main()
+ if self.training then self:exitRange() return end
 	self.ctx.online:leave()
 	self.ctx.reset()
 	self:open_main()
@@ -612,6 +615,12 @@ function Menu:camera(delta: number, game_view: CFrame, game_fov: number): (CFram
 		local from, to = margin + 396 / self.w * scale, 1 - margin - 32 / self.w * scale
 		local middle = 1 - scale + (floor((self.h - 648) / 2) + 250) / self.h * scale
 		local tall = 290 / self.h * scale
+		do
+			local l,r,cy,ht = Menu.gunBounds(self.w)
+			from,to=margin+l/self.w*scale,margin+r/self.w*scale
+			middle=1-scale+(floor((self.h-648)/2)+cy)/self.h*scale
+			tall=ht/self.h*scale
+		end
 		local fresh = not self.armory.shown
 		self.armory:show()
 		if fresh or self.armoryDirty then
@@ -657,6 +666,7 @@ end
 
 -- На телефоне в левом верхнем углу сидит кнопка Roblox, поэтому заголовки там отъезжают вправо
 function Menu:on_input(input, processed: boolean)
+ if self.vote then return end
 	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 		-- в главном меню персонажа можно покрутить мышью
 		if not processed and self.state == "main" and (self.page == "" or self.page == "shop" or self.page == "cases" or IN_ARMORY[self.page]) then
@@ -669,6 +679,7 @@ function Menu:on_input(input, processed: boolean)
 		return
 	end
 	local code = input.KeyCode
+ if self.training and code==Enum.KeyCode.T and not processed and self.state=="game" then self:exitRange() return end
 	if self.waiting then
 		if code ~= Enum.KeyCode.Escape then
 			Config.bind(self.waiting, code)
@@ -678,6 +689,11 @@ function Menu:on_input(input, processed: boolean)
 		return
 	end
 	if UIS:GetFocusedTextBox() then
+		return
+	end
+	if code == Enum.KeyCode.E and not processed and self.state == "main" and self.visible_screen == "main"
+		and self.page == "" and not self.popup and not self.deploying and not GuiService.MenuIsOpen then
+		self:deploy()
 		return
 	end
 	if code == Enum.KeyCode.M or code == Enum.KeyCode.P then
@@ -696,31 +712,25 @@ end
 local FADE = TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 function Menu:button(parent, x, y, w, h, text: string, action, size: number?, align: string?, on: boolean?, style: string?)
-	local tab, deploy = style == "tab", style == "deploy"
-	local base = if deploy then Theme.Accent elseif tab or style == "soft" then WHITE
-		elseif on then Theme.Panel:Lerp(Theme.Accent, 0.22) else Theme.Raised
-	local alpha = if tab then 1 elseif style == "soft" then 0.88 elseif deploy then 0.04 else 0.16
+	local tab=style=="tab"
+	local deploy=style=="deploy" or (on and text~="" and style~="switch")
+	local base=if deploy then Theme.Accent elseif on then Color3.fromRGB(84,62,29) elseif tab then Theme.Navy else Theme.Raised
+	local alpha=if tab then .40 elseif style=="soft" then .20 else .02
 	local button = make("TextButton", parent, {
 		Name = if text ~= "" then text else "Card", Text = "",
 		Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BorderSizePixel = 0,
 		AutoButtonColor = false, Selectable = false, BackgroundColor3 = base, BackgroundTransparency = alpha,
 	})
-	corner(button, if tab or deploy or style == "switch" then h / 2 else min(12, h / 3))
-	if deploy then
-		make("UIGradient", button, { Color = ColorSequence.new(WHITE, C(1, 0.91, 0.74)), Rotation = 90 })
-	elseif on and style ~= "switch" then
-		make("UIStroke", button, { ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-			Color = Theme.Accent, Thickness = 1.5, Transparency = 0.25 })
-	end
+	corner(button,6)
 	local pad = if align == "left" then 16 else 0
 	local words = label(button, text, size or 16, if deploy then Theme.Navy elseif on then Theme.Highlight else Theme.Text,
 		pad, 0, w - pad, h, align or "center")
-	words.FontFace = if deploy then Theme.Display else Theme.Bold
+	words.FontFace = if deploy or (size or 0)>=17 then Theme.Display else Theme.Bold
 	local function hover(active)
-		local hoverColor = if deploy then Theme.Highlight else base:Lerp(WHITE, 0.09)
+		local hoverColor = if deploy then Theme.Highlight else base:Lerp(WHITE, 0.12)
 		TweenService:Create(button, FADE, {
 			BackgroundColor3 = if active then hoverColor else base,
-			BackgroundTransparency = if active then (if tab or style == "soft" then 0.82 else 0) else alpha,
+			BackgroundTransparency = if active then (if tab then .1 else 0) else alpha,
 		}):Play()
 	end
 	button.MouseButton1Down:Connect(function()
@@ -766,7 +776,7 @@ function Menu:balance(parent, x: number, y: number, w: number)
 	local narrow = w < 280
 	local amount = label(box, tostring(profile.skulls), if narrow then 24 else 28, WHITE, 66, if narrow then 2 else 6, w - 76, if narrow then 34 else 44)
 	amount.FontFace = Theme.Display
-	local note = if not profile.loaded then "loading..." elseif profile.persistent then "skulls" else "not saved in test"
+	local note = if not profile.loaded then "loading..." elseif profile.persistent then "skulls" else "test balance"
 	label(box, note, if narrow then 11 else 13, MUTED, if narrow then 66 else w - 122, if narrow then 35 else 18, 120, if narrow then 16 else 20,
 		if narrow then "left" else "right")
 end
@@ -788,52 +798,6 @@ local TOUCH_HELP = {
 	{ "Scores", "SCORE button" },
 }
 
-function Menu:build_pause(screen)
-	local panel = self:window(screen, 820, 478, 0.23)
-	title(panel, "Match menu", 34, 30, 22, 270, 46)
-	local rows = {
-		{ "RESUME", function() self:resume() end, true },
-		{ "SETTINGS", function() self:open_page("settings") end },
-		{ "BACK TO HUB", function() self:to_main() end },
-	}
-	for i, row in rows do
-		self:button(panel, 30, 88 + (i - 1) * 56, 270, if row[3] then 50 else 44, row[1], row[2], if row[3] then 24 else 20, "left", row[3])
-	end
-	label(panel, "HEALTH & SHIELD", 16, ACCENT, 30, 278, 270, 24)
-	label(panel, "Shield absorbs damage first", 16, Theme.Shield, 30, 312, 270, 24)
-	label(panel, "At 0 HP you respawn", 16, Theme.Health, 30, 342, 270, 24)
-	label(panel, "The match goes on while this is open", 13, MUTED, 30, 430, 280, 22)
-	label(panel, "CONTROLS", 16, ACCENT, 344, 26, 300, 24)
-	local key = Config.key_name
-	local lines = {
-		{ "Move", table.concat({ key("forward"), key("left"), key("back"), key("right") }, " ") },
-		{ "Sprint", key("sprint") },
-		{ "Jump, again in the air", key("jump") },
-		{ "Crouch, slide while sprinting", key("crouch") },
-		{ "Wall ride", "jump along it + " .. key("forward") },
-		{ "Lean", key("lean_left") .. "  " .. key("lean_right") },
-		{ "Reload", key("reload") },
-		{ "Weapons", "1-4, mouse wheel" },
-		{ "Heavy weapon", "3" },
-		{ "Shield potion", "4, then LMB" },
-		{ "Fire / aim", "LMB / RMB" },
-		{ "Aim 1st / 3rd person", key("aim_view") },
-		{ "Swap shoulder", key("shoulder") },
-		{ "Skull perk", table.concat({ key("perk1"), key("perk2"), key("perk3") }, " ") },
-		{ "Gadget", if Utility.equipped() == "grapple" then key("utility") .. " then LMB" else key("utility") },
-		{ "Menu", "M  (or Esc)" },
-	}
-	-- на телефоне клавиш нет: рассказываем про пальцы
-	if Input.touch then
-		lines = TOUCH_HELP
-	end
-	local step = math.min(29, math.floor(408 / #lines))
-	for i, line in lines do
-		local y = 60 + (i - 1) * step
-		label(panel, line[1], 14, MUTED, 344, y, 208, 22).TextTruncate = Enum.TextTruncate.AtEnd
-		label(panel, line[2], 14, TEXT, 558, y, 232, 22, "right").TextTruncate = Enum.TextTruncate.AtEnd
-	end
-end
 
 function Menu:apply_video()
 	Config.apply_colors()
@@ -915,14 +879,14 @@ function Menu:slider_row(panel, y: number, text: string, key: string, low: numbe
 	corner(track, 3)
 	local fill = frame(track, 0, 0, 0, 6, Theme.Accent)
 	corner(fill, 3)
-	local knob = frame(hit, 0, 8, 18, 18, WHITE)
+	local knob = frame(hit, 0, 8, 10, 18, WHITE)
 	corner(knob, 9)
 	local amount = label(panel, "", 16, ACCENT, x + w + 12, y, 70, 30, "right")
 	local function paint()
 		local value = Config.values[key]
 		local part = math.clamp((value - low) / (high - low), 0, 1)
 		fill.Size = UDim2.fromOffset(floor(w * part + 0.5), 6)
-		knob.Position = UDim2.fromOffset(floor(w * part - 9 + 0.5), 8)
+		knob.Position = UDim2.fromOffset(floor(w * part - 5 + 0.5), 8)
 		amount.Text = if format == "%" then ("%d%%"):format(floor(value * 100 + 0.5)) else format:format(value)
 	end
 	local function drag(mouse_x: number)
@@ -943,180 +907,11 @@ function Menu:slider_row(panel, y: number, text: string, key: string, low: numbe
 	paint()
 end
 
-function Menu:toggle_row(panel, y: number, text: string, key: string, label_width: number)
-	label(panel, text, 17, TEXT, 30, y, label_width, 30)
-	local on = Config.values[key]
-	local toggle = self:button(panel, panel.Size.X.Offset - 82, y + 2, 50, 26, "", function()
-		self:put(key, not Config.values[key])
-		self:rebuild()
-	end, 16, "center", on, "switch")
-	corner(frame(toggle, if on then 27 else 3, 3, 20, 20, if on then Theme.Highlight else Theme.Muted), 10)
-end
-
-function Menu:choice_row(panel, y: number, text: string, key: string, options, names, label_width: number)
-	label(panel, text, 17, TEXT, 30, y, label_width, 30)
-	local index = table.find(options, Config.values[key]) or 1
-	local x = 30 + label_width + 12
-	local w = if self.previewing then 118 else 300
-	local function switch(step: number)
-		self:put(key, options[(index - 1 + step) % #options + 1])
-		self:rebuild()
-	end
-	self:button(panel, x, y - 2, 44, 34, "<", function()
-		switch(-1)
-	end)
-	label(panel, names[index], 17, ACCENT, x + 50, y, w, 30, "center")
-	self:button(panel, x + 56 + w, y - 2, 44, 34, ">", function()
-		switch(1)
-	end)
-end
-
-function Menu:build_settings(screen)
-	local side = self.previewing
-	local center = self.w / 2
-	if side then
-		-- персонаж смещён от плеча камеры в другую сторону, панель уезжает от него
-		center = self.w * (if Config.values.cam_shoulder > 0 then 0.76 else 0.24)
-	end
-	local w, h = if side then 500 else 760, 560
-	local panel = self:window(screen, w, h, if side then 0 else 0.22, center)
-	if side then
-		local color = Config.crosshair
-		local cx, cy = floor(self.w / 2), floor(self.h / 2)
-		frame(screen, cx - 14, cy - 1, 9, 2, color)
-		frame(screen, cx + 5, cy - 1, 9, 2, color)
-		frame(screen, cx - 1, cy - 14, 2, 9, color)
-		frame(screen, cx - 1, cy + 5, 2, 9, color)
-	end
-	title(panel, "Settings", 30, 30, 16, 230, 40)
-	self:button(panel, w - 136, 16, 106, 36, "Back", function() self:close_page() end, 16, "center", false, "soft")
-	local tab_w = floor((w - 60 - 5 * 6) / 6)
-	for i, entry in TABS do
-		self:button(panel, 30 + (i - 1) * (tab_w + 6), 70, tab_w, 34, entry[2], function()
-			self.tab = entry[1]
-			self.waiting = nil
-			self:set_preview(entry[1] == "camera")
-			self:rebuild()
-		end, if side then 13 else 16, "center", self.tab == entry[1], if self.tab ~= entry[1] then "tab" else nil)
-	end
-
-	local top, gap = 122, 38
-	local lw = if side then 162 else 256
-	local values = Config.values
-	if self.tab == "game" then
-		self:slider_row(panel, top, if Input.touch then "Look sensitivity" else "Mouse sensitivity", "sens", 0.2, 3.0, 0.05, "x%.2f", lw)
-		self:slider_row(panel, top + gap, "Aim sensitivity", "aim_sens", 0.2, 1.5, 0.05, "x%.2f", lw)
-		self:toggle_row(panel, top + gap * 2, if Input.touch then "Invert vertical look" else "Invert mouse Y", "invert_y", lw)
-		local outlines, numbers = {}, {}
-		for i, entry in Config.OUTLINES do
-			outlines[i], numbers[i] = entry[1], i
-		end
-		self:choice_row(panel, top + gap * 3, "Enemy outline", "outline", numbers, outlines, lw)
-		if Rules.BOTS then
-			self:toggle_row(panel, top + gap * 4, "Bots shoot", "bots_fire", lw)
-		end
-		self:choice_row(panel, top + gap * (if Rules.BOTS then 5 else 4), "Aim perspective", "aim_view", {1, 2}, {"First person", "Third person"}, lw)
-		label(panel, if Input.touch then "While aiming, tap 1P/3P to switch perspective." else "Use " .. Config.key_name("aim_view") .. " during a match to switch perspective.", 14, MUTED, 30, top + 246, w - 60, 28)
-	elseif self.tab == "aim" then
-		local box = frame(panel, 30, top + 4, 206, 244, Theme.Navy, 0.25)
-		corner(box, 18)
-		self.cross_preview = box
-		self:draw_cross(box)
-		label(box, "Preview", 14, MUTED, 0, 14, 206, 20, "center")
-		label(box, if values.cross_dynamic then "Expands with spread" else "Fixed gap", 14, MUTED, 0, 206, 206, 20, "center")
-		local controls = frame(panel, 254, top, 476, 350)
-		for i, mode in { "Dynamic", "Static" } do
-			self:button(controls, 30 + (i - 1) * 211, 2, 204, 36, mode, function()
-				self:put("cross_dynamic", i == 1)
-				self:rebuild()
-			end, 16, "center", values.cross_dynamic == (i == 1))
-		end
-		label(controls, "Colour", 16, TEXT, 30, 52, 118, 34)
-		for i, entry in Config.CROSSHAIRS do
-			local swatch = self:button(controls, 163 + (i - 1) * 57, 52, 48, 34, "", function()
-				self:put("crosshair", i)
-				self:rebuild()
-			end, 14, "center", values.crosshair == i)
-			corner(frame(swatch, 14, 7, 20, 20, entry[2]), 10)
-			if values.crosshair == i then corner(frame(swatch, 21, 14, 6, 6, Theme.Navy), 3) end
-		end
-		self:slider_row(controls, 102, "Length", "cross_size", 0, 20, 1, "%d", 120)
-		self:slider_row(controls, 145, "Gap", "cross_gap", 0, 14, 1, "%d", 120)
-		self:slider_row(controls, 188, "Thickness", "cross_width", 1, 5, 1, "%d", 120)
-		self:toggle_row(controls, 231, "Centre dot", "cross_dot", 120)
-		self:toggle_row(controls, 274, "Outline", "cross_outline", 120)
-		for i, preset in { { "Dot", 0, 0, 4, true }, { "Cross", 7, 4, 2, false }, { "Fine", 5, 3, 1, true } } do
-			self:button(panel, 30 + (i - 1) * 70, top + 260, 66, 40, preset[1], function()
-				values.cross_size, values.cross_gap, values.cross_width, values.cross_dot = preset[2], preset[3], preset[4], preset[5]
-				self:rebuild()
-			end, 14)
-		end
-	elseif self.tab == "camera" then
-		self:slider_row(panel, top, "Distance", "cam_distance", 1.5, 6.0, 0.1, "%.1f m", lw)
-		self:slider_row(panel, top + gap, "Side offset", "cam_side", 0.0, 2.0, 0.05, "%.2f m", lw)
-		self:slider_row(panel, top + gap * 2, "Height", "cam_height", -0.3, 1.0, 0.05, "%.2f m", lw)
-		self:choice_row(panel, top + gap * 3, "Shoulder", "cam_shoulder", { -1, 1 }, { "Left", "Right" }, lw)
-		self:slider_row(panel, top + gap * 4, "Field of view", "fov", 65, 100, 1, "%d", lw)
-		self:slider_row(panel, top + gap * 5, "Camera shake", "shake", 0.0, 1.5, 0.05, "%", lw)
-		label(panel, "Presets", 15, MUTED, 30, top + gap * 6 + 6, 200, 22)
-		local preset_w = floor((w - 60 - 3 * 6) / 4)
-		for i, preset in PRESETS do
-			local chosen = math.abs(values.cam_distance - preset[2]) < 0.01 and math.abs(values.cam_side - preset[3]) < 0.01
-				and math.abs(values.cam_height - preset[4]) < 0.01
-			self:button(panel, 30 + (i - 1) * (preset_w + 6), top + gap * 6 + 32, preset_w, 28, preset[1], function()
-				values.cam_distance, values.cam_side, values.cam_height = preset[2], preset[3], preset[4]
-				self:rebuild()
-			end, 16, "center", chosen)
-		end
-		label(panel, if Input.touch then "Choose Left or Right to switch shoulders." else ("In game, %s moves the camera to the other shoulder"):format(Config.key_name("shoulder")), 14, MUTED,
-			30, top + gap * 6 + 70, w - 60, 22)
-	elseif self.tab == "keys" and Input.touch then
-		for i, entry in TOUCH_HELP do
-			local column = (i - 1) // 7
-			local x, y = 30 + column * 358, top + (i - 1) % 7 * 54
-			label(panel, entry[1], 17, ACCENT, x, y, 336, 22).FontFace = Theme.Bold
-			label(panel, entry[2], 17, TEXT, x, y + 22, 336, 22)
-		end
-		return
-	elseif self.tab == "keys" then
-		for i, action in Config.ACTIONS do
-			local column = (i - 1) // 8
-			local row = (i - 1) % 8
-			local x = 30 + column * 357
-			label(panel, action[2], 16, TEXT, x, top + row * 40, 180, 30)
-			local id = action[1]
-			self:button(panel, x + 185, top + row * 40 + 2, 150, 28,
-				if self.waiting == id then "Press a key..." else Config.key_name(id), function()
-					self.waiting = id
-					self:rebuild()
-				end, 16, "center", self.waiting == id)
-		end
-		label(panel, "Ctrl   Crouch          1–4 / wheel   Weapons          M or Esc   Menu", 14, MUTED, 30, top + 8 * 40 + 6, w - 60, 22)
-	elseif self.tab == "video" then
-		self:toggle_row(panel, top, "Shadows", "shadows", lw)
-		self:toggle_row(panel, top + gap, "Glow", "bloom", lw)
-		self:toggle_row(panel, top + gap * 2, "Show FPS", "show_fps", lw)
-		label(panel, if Input.touch then "For smoother play, open Roblox settings." else "Frame rate and graphics quality are in Roblox settings.", 15, MUTED, 30, top + gap * 3 + 14, w - 60, 22)
-		label(panel, if Input.touch then "Set Graphics Mode to Manual and lower Graphics Quality." else "Esc > Settings > Maximum Frame Rate", 15, TEXT, 30, top + gap * 3 + 40, w - 60, 22)
-	elseif self.tab == "sound" then
-		self:slider_row(panel, top, "Master volume", "vol_master", 0, 1, 0.05, "%", lw)
-		self:slider_row(panel, top + gap, "Gunshots and reload", "vol_weapon", 0, 1, 0.05, "%", lw)
-		self:slider_row(panel, top + gap * 2, "Hits and shield", "vol_hits", 0, 1, 0.05, "%", lw)
-		self:slider_row(panel, top + gap * 3, "Steps, slides, walls", "vol_moves", 0, 1, 0.05, "%", lw)
-		self:slider_row(panel, top + gap * 4, "Menu", "vol_ui", 0, 1, 0.05, "%", lw)
-		label(panel, "Release a slider to hear a sample", 14, MUTED, 30, top + gap * 5 + 8, w - 60, 22)
-	end
-
-	self:button(panel, 30, h - 62, 160, 38, "Reset tab", function()
-		self:reset_tab()
-	end, 16)
-	label(panel, "Changes apply immediately", 13, MUTED, w - 284, h - 62, 254, 38, "right")
-end
 
 function Menu:reset_tab()
 	local groups = {
 		game = { "aim_view", "sens", "aim_sens", "invert_y", "outline", "bots_fire" },
-		aim = { "cross_dynamic", "crosshair", "cross_size", "cross_gap", "cross_width", "cross_dot", "cross_outline" },
+		aim = { "cross_unified", "cross_dynamic", "crosshair", "cross_size", "cross_gap", "cross_width", "cross_dot", "cross_outline" },
 		camera = { "cam_distance", "cam_side", "cam_height", "cam_shoulder", "fov", "shake" },
 		video = { "shadows", "bloom", "show_fps" },
 		sound = { "vol_master", "vol_weapon", "vol_hits", "vol_moves", "vol_ui" },
@@ -1161,7 +956,8 @@ function Menu:build_gunsmith(screen)
 	Theme.glass(frame(host, 16, 10, 372, 628, PANEL, 0.12), 22)
 	title(host, "Armory", 31, 34, 20, 198, 40)
 	label(host, "Loadout", 13, MUTED, 274, 25, 96, 28, "right")
-	self:balance(host, self.w - 252, 18, 220)
+	self:mountBack(host)
+	self:balance(host, self.w - 370, 10, 220)
 	for slot = 1, 3 do
 		local id = profile.loadout[slot]
 		local chosen = self.mod_gun == id
@@ -1183,13 +979,6 @@ function Menu:build_gunsmith(screen)
 	else
 		self:build_gun_list(host)
 	end
-	self:button(host, 32, 588, LIST_W, 44, if self.customizing then "BACK TO GUNS" else "BACK", function()
-		if self.customizing then
-			self:customize(false)
-		else
-			self:close_page()
-		end
-	end, 20)
 	self:build_showcase(host)
 end
 
@@ -1244,10 +1033,10 @@ function Menu:build_attachments(host)
 	local profile = online.profile
 	local gun = self.mod_gun
 	local equipped = profile.mods[gun] or {}
-	label(host, "ATTACHMENTS", 14, MUTED, 32, 182, 300, 20)
+	title(host, "ATTACHMENTS", 22, 32, 0, 330, 30)
 	for i, slot in Mods.SLOTS do
 		local usable = #Mods.options(gun, slot.id) > 0
-		local tab, word = self:button(host, 32 + (i - 1) * 69, 204, 64, 30, SLOT_SHORT[slot.id], function()
+		local tab, word = self:button(host, 32 + (i - 1) * 69, 46, 64, 36, SLOT_SHORT[slot.id], function()
 			if usable then
 				self:drop_preview()
 				self.mod_slot = slot.id
@@ -1279,7 +1068,7 @@ function Menu:build_attachments(host)
 	end
 	for i, id in rows do
 		local mod = Mods.LIST[id]
-		local y = 242 + (i - 1) * 58
+		local y = 100 + (i - 1) * 64
 		local owned = mod == nil or profile.mods_owned[Mods.key(gun, id)] == true
 		local row = self:button(host, 32, y, 236, 54, "", function()
 			self.mod_pick = id
@@ -1296,7 +1085,7 @@ function Menu:build_attachments(host)
 				label(row, "− " .. mod.con, 12, BAD, 10, 36, 220, 16)
 			end
 		else
-			label(row, "Nothing", 17, TEXT, 10, 0, 200, 54)
+			label(row, "Stock", 17, TEXT, 10, 0, 200, 54)
 		end
 		if current == id then
 			local box = frame(host, 274, y, 98, 54, WHITE, 0.88)
@@ -1417,37 +1206,680 @@ function Menu:equip_utility(id: string)
 	self:rebuild()
 end
 
-function Menu:build_utility(screen)
-	local host = self:window(screen, 568, 540, 0.15, if self.state == "main" then 320 else nil)
-	title(host, "Gadgets", 32, 24, 16, 320, 40)
-	self:button(host, 438, 18, 108, 36, "Back", function() self:close_page() end, 16, "center", false, "soft")
-	local key = if Input.touch then "Tap gadget" else Config.key_name("utility")
-	label(host, "One active gadget   ·   " .. key, 14, MUTED, 26, 58, 510, 22)
-	for i, id in Utility.ORDER do
-		local info = Utility.LIST[id]
-		local worn = Utility.equipped() == id
-		local card = self:button(host, 20, 94 + (i - 1) * 145, 528, 134, "", function()
-			if not worn then self:equip_utility(id) end
-		end, 16, "left", worn, if worn then nil else "soft")
-		self:gear_icon(card, id, nil, 12, 14, 110, 77)
-		label(card, `{info.cooldown}s`, 15, MUTED, 12, 94, 110, 24, "center")
-		title(card, info.title, 21, 136, 10, 264, 31)
-		bold(label(card, if worn then "Equipped" else "Equip", 15, if worn then ACCENT else WHITE, 404, 10, 104, 31, "right"))
-		label(card, info.about, 14, TEXT, 136, 43, 372, 38).TextWrapped = true
-		local how = info.how
-		if Input.touch and id == "grapple" then
-			how = "Tap the hook, aim at a surface, then fire. Jump or tap the hook again to release."
-		elseif Input.touch and id == "stim" then
-			how = "Tap the stim to close the gap, flank or escape."
-		end
-		label(card, how, 13, MUTED, 136, 81, 372, 43).TextWrapped = true
-	end
-end
 
 local kit = {
 	frame = frame, corner = corner, label = label, title = title, skull_icon = skull_icon, make = make,
 }
 require(script.Parent.MenuMeta)(Menu, kit)
 require(script.Parent.MenuWardrobe)(Menu, kit)
+
+local MetaRef = require(script.Parent.Meta)
+local D = Theme.Edition
+local rgb = Color3.fromRGB
+local fog, paper, ink = rgb(184,197,208), rgb(242,246,246), Theme.Navy
+local accent = Theme.Accent
+local display = Theme.Display
+local mono = Font.fromEnum(Enum.Font.Code)
+local round = ({3,19,7})[D]
+local function slab(p,x,y,w,h,col,trans,r)
+	local node = frame(p,x,y,w,h,col,trans)
+	if (r or round)>0 then corner(node,r or round) end
+	return node
+end
+local function words(p,s,x,y,w,h,size,col,face,align)
+	local node=label(p,s,size,col or paper,x,y,w,h,align)
+	node.FontFace=face or Theme.Bold
+	node.TextTruncate=Enum.TextTruncate.AtEnd
+	return node
+end
+local function shade(p,x,y,w,h,rotation,strength)
+	local pane=frame(p,x,y,w,h,ink)
+	make("UIGradient",pane,{Rotation=rotation,Transparency=NumberSequence.new({
+		NumberSequenceKeypoint.new(0,1-strength),NumberSequenceKeypoint.new(0.52,1-strength*0.68),NumberSequenceKeypoint.new(1,1)})})
+end
+local function mark(p,x,y,s,col)
+	local root=frame(p,x,y,s,s)
+	for _,v in {{0.30,0.27,-37},{0.70,0.73,-37},{0.70,0.27,37},{0.30,0.73,37}} do
+		local ray=frame(root,(v[1]-.083)*s,(v[2]-.26)*s,.166*s,.52*s,col)
+		ray.Rotation=v[3]
+	end
+	return root
+end
+local function action(m,p,x,y,w,h,s,fn,style,size)
+	local hot=style=="hot"
+	local light=style=="paper"
+	local clear=style=="clear"
+	local bg=if hot then accent elseif light then paper elseif style=="tile" then Theme.Raised else ink
+	local fg=if light or (hot and D~=1) then ink else paper
+	local alpha=if clear then 1 elseif hot or light then 0 else .13
+	local b=make("TextButton",p,{Text="",AutoButtonColor=false,BorderSizePixel=0,Size=UDim2.fromOffset(w,h),
+		Position=UDim2.fromOffset(x,y),BackgroundColor3=bg,BackgroundTransparency=alpha})
+	corner(b,math.min(round,h/2))
+	local txt=words(b,s,5,0,w-10,h,size or 15,fg,if hot or (size or 0)>21 then display else Theme.Bold,"center")
+	local function over(on)
+		TweenService:Create(b,TweenInfo.new(.11),{BackgroundColor3=if on then bg:Lerp(if light then accent else WHITE,.14) else bg,
+			BackgroundTransparency=if on then (if clear then .65 else 0) else alpha}):Play()
+	end
+	b.MouseEnter:Connect(function() m.sounds.hover:play() over(true) end)
+	b.MouseLeave:Connect(function() over(false) end)
+	b.MouseButton1Down:Connect(function() b.BackgroundColor3=bg:Lerp(ink,.3) end)
+	b.MouseButton1Up:Connect(function() over(false) end)
+	b.Activated:Connect(function() m.sounds.click:play() fn() end)
+	return b,txt
+end
+function Menu:mountBack(panel)
+	local back = action(self,panel,panel.Size.X.Offset-132,18,112,40,"BACK",function()
+		if self.page=="gunsmith" and self.customizing then
+			self:customize(false)
+		elseif self.page=="settings" and self.tab=="camera" then
+			self.tab=self.previousTab or "game"
+			self:set_preview(false)
+			self:rebuild()
+		elseif self.page=="cases" and self.case and self.case.state=="done" and #self.case.results>1 then
+			self.case={state="idle"}
+			self:preview_skin()
+			self:rebuild()
+		else
+			self:close_page()
+		end
+	end,"paper",18)
+	back.Name="Back"
+	back.ZIndex=10
+	return back
+end
+local pages={{"ARMORY","gunsmith"},{"SHOP","shop"},{"GADGETS","utility"},{"CASES","cases"},{"RANKING","top"},{"SETTINGS","settings"}}
+local function open(m,id)
+	return function() m:open_page(id) end
+end
+local function identity(m,p,x,y,light)
+	local online=m.ctx.online
+	local lv,into,need=MetaRef.level(if online.meta then online.meta.xp else 0)
+	local panel=slab(p,x,y,246,64,if light then paper else ink,.045)
+	local col=if light then ink else paper
+	local tag=slab(panel,11,11,42,42,if light then ink else accent,0,if light then 21 else round)
+	words(tag,tostring(lv),0,0,42,42,22,if D==3 then ink else paper,display,"center")
+	words(panel,string.upper(MetaRef.rank(lv)),66,9,102,25,15,col)
+	words(panel,tostring(online.profile.skulls),159,9,49,25,15,col,mono,"right")
+	skull_icon(panel,222,21,.66)
+	local track=slab(panel,66,42,162,4,if light then rgb(195,205,209) else rgb(61,70,78),0,2)
+	if into>0 then slab(track,0,0,162*math.clamp(into/need,0,1),4,if light then rgb(0,130,148) else accent,0,2) end
+end
+local function kitrow(m,p,x,y,width,light)
+	local prof=m.ctx.online.profile
+	local cell=(width-18)/4
+	for i=1,4 do
+		local id=if i==4 then Utility.equipped() else prof.loadout[i]
+		local b=action(m,p,x+(i-1)*(cell+6),y,cell,72,"",function()
+			m:open_page(if i==4 then "utility" else "gunsmith")
+			if i~=4 and m.mod_gun~=id then m:select_gun(id) end
+		end,if light then "paper" else "dark")
+		m:gear_icon(b,id,prof.mods[id],6,13,cell-12,52)
+		words(b,if i==4 then Config.key_name("utility") else "0"..i,9,3,33,16,12,if light then ink else accent,mono)
+	end
+end
+function Menu:testGun()
+ local ctx=self.ctx
+ local gun=self.mod_gun
+ if self.state~="main" then return end
+ local mods=table.clone(ctx.online.profile.mods)
+ mods[gun]=self:picked_mods()
+ local heavy=Arsenal.is_heavy(gun)
+ local gear={if heavy then "rifle" else gun,if gun=="shotgun" then "smg" else "shotgun",if heavy then gun else "launcher"}
+ self.training=gun
+ ctx.player.rangeHud=ctx.hud
+ ctx.others.training=ctx.player.world.rooms[4].targets
+ Arena.show(ctx.player.world,4)
+ ctx.weapon:set_loadout(gear,mods)
+ self:spawned(V(0,301,8),0)
+ if heavy then ctx.weapon:equip(3) end
+end
+function Menu:exitRange()
+ local id=self.training
+ local c=self.ctx
+ self:drop_preview()
+ self.training=nil c.others.training=nil c.player.rangeHud=nil
+ c.hud.confirm=nil c.hud.goalUntil=nil
+ Arena.show(c.player.world,1)
+ c.weapon:set_loadout(c.online.profile.loadout,c.online.profile.mods)
+ c.reset()
+ self:open_main()
+ self:open_page("gunsmith")
+ self:select_gun(id)
+end
+function Menu:closeVote()
+ if not self.vote then return end
+ self.vote:Destroy() self.vote=nil self.choice=nil
+ Config.locked=false
+ self.ctx.hud:set_visible(true)
+end
+function Menu:voteMap(count,left,send)
+ if self.vote then self.vote:Destroy() end
+ Config.locked=true
+ self.ctx.hud:set_visible(false)
+ local gui=make("ScreenGui",self.ctx.gui,{DisplayOrder=40,IgnoreGuiInset=true,ResetOnSpawn=false})
+ self.vote=gui
+ local cover=make("Frame",gui,{Size=UDim2.fromScale(1,1),BorderSizePixel=0,BackgroundColor3=ink,BackgroundTransparency=.07,Active=true})
+ local host=frame(cover,0,0,1020,380)
+ host.AnchorPoint=Vector2.new(.5,.5) host.Position=UDim2.fromScale(.5,.5)
+ local scale=make("UIScale",host,{Scale=self.k})
+ skull_icon(host,26,32,1.9)
+ words(host,"NEXT MAP",69,0,600,62,47,paper,display)
+ local clock=words(host,"",760,0,254,62,26,accent,mono,"right")
+ for i,name in Arena.names do
+  local index=i
+  local btn=action(self,host,6+(i-1)*340,93,327,236,"",function()
+   if not self.choice then self.choice=index send(index) end
+  end,if self.choice==i then "hot" else "tile")
+  local tint=if self.choice==i then ink else paper
+  local ax=({rgb(245,174,77),rgb(235,102,50),rgb(61,205,202)})[i]
+  local pane=slab(btn,10,10,307,142,ink,0)
+  for col=1,10 do
+   local ht=if i==1 then 24+(col*43)%96 elseif i==2 then 26+(col%3)*26 else 124-math.abs(5.5-col)*21
+   slab(pane,6+(col-1)*30,135-ht,25,ht,ax,if col%3==0 then .17 else .55,2)
+  end
+  words(btn,name,18,161,294,39,26,tint,display)
+  words(btn,tostring(count[i]).." VOTES",19,199,230,25,15,tint,mono)
+ end
+ local deadline=os.clock()+left
+ task.spawn(function()
+  while self.vote==gui do
+   scale.Scale=self.k
+   clock.Text=math.ceil(math.max(0,deadline-os.clock())).." s"
+   task.wait(.2)
+  end
+ end)
+end
+local function pictogram(b,i,color)
+ local function line(x,y,a,d)
+  local length=math.sqrt((x-a)^2+(y-d)^2)
+  local s=frame(b,18+(x+a-length)/2,12+(y+d)/2-1.3,length,2.6,color)
+  s.Rotation=math.deg(math.atan2(d-y,a-x))
+ end
+ if i==1 then
+  -- Large, medium and small cartridges share a baseline.
+  for _,round in {{17,12,8,7},{27,17,7,5},{36,22,6,4}} do
+   local x,y,w,tip=table.unpack(round)
+   local nose=frame(b,x+1,y,w-2,tip+2,color)
+   corner(nose,(w-2)/2)
+   frame(b,x,y+tip,w,33-y-tip,color)
+   frame(b,x,34,w,2,color)
+  end
+  return
+ end
+ local paths={
+  {},
+  {{3,8,21,8},{4,7,3,22},{3,22,22,22},{21,7,22,22},{8,9,8,3},{8,3,16,3},{16,3,16,9}},
+  {{14,1,4,14},{4,14,13,14},{13,14,10,24},{10,24,21,10},{21,10,12,10},{12,10,14,1}},
+  {{1,7,12,2},{12,2,23,7},{23,7,12,13},{1,7,12,13},{2,7,2,18},{22,7,22,18},{2,18,12,23},{22,18,12,23},{12,13,12,23}},
+  {{4,21,4,12},{12,21,12,4},{20,21,20,9}},
+  {{1,6,23,6},{1,13,23,13},{1,20,23,20},{7,2,7,10},{17,9,17,17},{10,16,10,24}}
+ }
+ for _,v in paths[i] do line(table.unpack(v)) end
+end
+
+
+local function play(m,p,x,y,w,h)
+	local b=action(m,p,x,y,w,h,if m.deploying then "JOINING" else "PLAY",function() m:deploy() end,"hot",if D==2 then 26 else 34)
+	if not Input.touch and not m.deploying then
+		local key=slab(b,w-57,(h-32)/2,32,32,ink,.04,5)
+		words(key,"E",0,0,32,32,18,accent,Theme.Heavy,"center")
+	end
+end
+function Menu:build_main(screen)
+	local w,h=self.w,self.h
+	local top=math.max(24,math.ceil(GuiService:GetGuiInset().Y/self.k)+8)
+	self.shown_count=self.ctx.online:count()
+	local details="CITY   /   BANK   /   CLUB      ·      "..self.shown_count.." ONLINE"
+	local function invite() self:invite() end
+	local function nav(i,x,y,width,height,style)
+		local t=pages[i]
+		return action(self,screen,x,y,width,height,t[1],open(self,t[2]),style,15)
+	end
+	if D==1 then
+		shade(screen,0,0,w*.63,h,0,.98)
+		shade(screen,0,h*.59,w,h*.41,-90,.94)
+		local bar=slab(screen,36,top,w-72,62,ink,.05)
+		mark(bar,18,14,34,accent)
+		words(bar,"SKULL-DM",65,0,178,62,23,paper,display)
+		for i=1,6 do nav(i,275+(i-1)*114,top+7,111,48,"clear") end
+		action(self,screen,w-232,top+9,184,44,"INVITE    +25% XP",invite,"dark")
+		local y=h*.40-35
+		words(screen,"FREE FOR ALL",54,y-33,290,26,17,accent,mono)
+		words(screen,"DEATHMATCH",50,y,538,79,66,paper,display)
+		words(screen,details,55,y+83,430,23,15,fog,mono)
+		words(screen,"First to "..Rules.FINALE_KILLS.." kills wins",54,y+118,400,29,19,paper)
+		identity(self,screen,w-282,top+80,false)
+		words(screen,"LOADOUT",54,h-249,250,24,14,fog,mono)
+		kitrow(self,screen,54,h-217,394,false)
+		play(self,screen,54,h-126,394,80)
+		action(self,screen,w-344,h-96,142,50,"QUESTS",open(self,"quests"))
+		action(self,screen,w-194,h-96,158,50,"REWARDS",open(self,"rewards"))
+	elseif D==2 then
+		shade(screen,0,h*.67,w,h*.33,-90,.73)
+		local x=(w-842)/2
+		local bar=slab(screen,x,top,842,62,paper,.025,31)
+		mark(bar,19,16,30,ink)
+		words(bar,"SKULL-DM",59,0,144,62,23,ink,display)
+		for i=1,6 do
+			local b,txt=nav(i,x+191+(i-1)*106,top+9,103,44,"paper")
+			txt.TextColor3=ink
+		end
+		identity(self,screen,40,top+88,true)
+		action(self,screen,w-211,top+88,171,45,"INVITE   +25% XP",invite,"dark")
+		local dock=slab(screen,(w-1196)/2,h-173,1196,142,ink,.08,31)
+		words(dock,"DEATHMATCH",30,19,324,44,32,paper,display)
+		words(dock,details,31,64,330,21,14,fog,mono)
+		words(dock,"First to "..Rules.FINALE_KILLS.." kills",31,91,310,25,17,accent)
+		words(dock,"YOUR LOADOUT",367,16,300,23,14,accent)
+		kitrow(self,dock,367,48,388,true)
+		action(self,dock,778,23,137,45,"QUESTS",open(self,"quests"),"clear")
+		action(self,dock,778,73,137,45,"REWARDS",open(self,"rewards"),"clear")
+		play(self,dock,932,24,240,94)
+	else
+		shade(screen,0,0,w*.58,h,0,.97)
+		shade(screen,0,h*.65,w,h*.35,-90,.85)
+		Previews.logo(screen,38,top-5,66)
+		words(screen,"SKULL-DM",109,top,420,59,39,paper,display)
+		identity(self,screen,w-290,top,false)
+		local y=(h-335)/2-12
+		for i=1,6 do
+			local b,t=nav(i,42,y+(i-1)*54,296,49,"dark")
+			t.TextXAlignment=Enum.TextXAlignment.Left
+			pictogram(b,i,paper)
+ t.Position=UDim2.fromOffset(57,0)
+			t.Size=UDim2.fromOffset(225,49)
+			t.FontFace=display
+			t.TextSize=23
+
+		end
+		action(self,screen,w-290,top+78,118,42,"QUESTS",open(self,"quests"))
+		action(self,screen,w-165,top+78,121,42,"REWARDS",open(self,"rewards"))
+		words(screen,"DEATHMATCH",43,h-183,346,45,33,paper,display)
+		words(screen,details,44,h-136,368,21,14,fog,mono)
+		play(self,screen,42,h-104,296,71)
+		words(screen,"LOADOUT",w-465,h-163,184,39,19,paper,display)
+		action(self,screen,w-257,h-168,213,45,"INVITE    +25% XP",invite)
+		kitrow(self,screen,w-466,h-105,422,false)
+	end
+end
+local oldArmory=Menu.build_gunsmith
+local function gunBounds(w)
+	if D==1 then return 366,w-310,293,310 end
+	if D==2 then return 46,w-368,237,226 end
+	return 478,w-28,288,298
+end
+Menu.gunBounds=gunBounds
+local cats={"RIFLES","SMG","SHOTGUNS","MG","HEAVY","SPECIAL"}
+function Menu:build_gunsmith(screen)
+	if self.state~="main" then return oldArmory(self,screen) end
+	local w=self.w
+
+	local prof=self.ctx.online.profile
+	local id=self.mod_gun
+	local info=Arsenal.GUNS[id]
+	local spec=Mods.spec(id,self:picked_mods())
+	local owned=prof.owned[id]
+	local group=Arsenal.category(id)
+	local left,right,mid,tall=gunBounds(w)
+	local center=(left+right)/2
+	local pale=D==2
+	local base=if pale then paper else ink
+	local fg=if pale then ink else paper
+	local dim=if pale then rgb(70,87,98) else fog
+	local signal=if pale then rgb(0,116,132) else accent
+	shade(screen,0,0,w,self.h*.34,90,.93)
+	shade(screen,0,self.h*.55,w,self.h*.45,-90,.94)
+	local host=frame(screen,0,floor((self.h-648)/2),w,648)
+
+	self:mountBack(host)
+	words(host,"ARMORY",28,14,205,48,31,paper,display)
+	for slot,weapon in prof.loadout do
+		local b=action(self,host,left+(slot-1)*182,16,174,44,"",function()self.customizing=false self:select_gun(weapon)end,if weapon==id then "paper" else "dark")
+		words(b,"0"..slot,12,0,38,44,16,if weapon==id then ink else accent,mono)
+		self:gear_icon(b,weapon,prof.mods[weapon],42,3,118,38)
+	end
+	words(host,tostring(prof.skulls),w-290,19,106,38,19,paper,mono,"right")
+	skull_icon(host,w-164,38,.84)
+	local list={}
+	local rail=28
+	local railW=if D==1 then 310 elseif D==3 then 424 else w-56
+	slab(host,rail,72,railW,563,base,.09)
+	if self.customizing then
+		local rack=frame(host,rail+10,90,404,527)
+
+		local cells=frame(rack,0,8,404,440)
+		self:build_attachments(cells)
+	else
+	for i,cat in Arsenal.CATEGORIES do
+		local active=group==cat.id
+		if active then list=cat.list end
+		local cw=if pale then 134 else (railW-32)/3
+		local x=if pale then 28+(i-1)*cw else rail+16+(i-1)%3*cw
+		local y=if pale then 420 else 91+floor((i-1)/3)*41
+		action(self,host,x,y,cw-4,36,cats[i],function()
+			local pick=cat.list[1]
+			for _,loaded in prof.loadout do
+				if table.find(cat.list,loaded) then pick=loaded break end
+			end
+			self:select_gun(pick)
+		end,if active then "hot" else "dark",13)
+	end
+	for i,gun in list do
+		local selected=gun==id
+		local data=Arsenal.GUNS[gun]
+		local equipped=table.find(prof.loadout,gun)
+		local state=if equipped then "SLOT "..equipped elseif prof.owned[gun] then "OWNED" else data.price.." SKULLS"
+		local x,y,cw,ch
+		if D==1 then
+			x,y,cw,ch=rail+14,183+(i-1)*88,railW-28,80
+		elseif pale then
+			cw=(w-96)/5
+			x,y,ch=28+(i-1)*(cw+10),469,164
+		else
+			x,y,cw,ch=rail+14+(i-1)%2*202,180+floor((i-1)/2)*149,194,139
+		end
+		local b=action(self,host,x,y,cw,ch,"",function() self:select_gun(gun) end,if selected then "hot" elseif pale then "paper" else "tile")
+		if not pale and not selected then b.BackgroundColor3=Theme.Raised end
+		local color=if selected and D~=1 then ink else fg
+		if D==1 then
+			self:gear_icon(b,gun,prof.mods[gun],7,8,104,64)
+			words(b,data.title,120,11,158,30,16,color)
+			words(b,state,120,43,157,24,13,if selected then paper else fog,mono)
+		else
+			words(b,state,15,7,cw-29,21,12,color,mono)
+			self:gear_icon(b,gun,prof.mods[gun],12,29,cw-24,ch-67)
+			words(b,data.title,9,ch-36,cw-18,29,16,color,Theme.Heavy,"center")
+		end
+	end
+	end
+	local titleX=left
+	local titleY=if pale then 64 else 75
+	words(host,string.upper(info.title),titleX,titleY,right-titleX-194,60,if pale then 41 else 46,paper,display)
+	local heavy=Arsenal.is_heavy(id)
+ local slot=if heavy then 3 else self.compareSlot or 1
+ local other=prof.loadout[slot]
+ local baseline=Mods.spec(other,prof.mods[other] or {})
+ local function metrics(s)
+  local melee=s.fire=="melee"
+  local interval=s.delay+(s.draw or s.charge or 0)
+ if s.trigger=="burst" then interval=((s.shots_per_burst-1)*s.burst_gap+s.burst_pause)/s.shots_per_burst end
+ local rpm=60/math.max(.01,interval)
+  local reload=if melee then 0 elseif s.shells then .75+s.mag*.5 else s.reload
+  return {s.damage*(s.pellets or 1),math.round(rpm),reload,s.mag,s.ads,s.move}
+ end
+ local a,b=metrics(spec),metrics(baseline)
+ local plate=slab(host,left,451,right-left,114,ink,.035)
+ words(plate,"VS  "..string.upper(Arsenal.GUNS[other].title),17,4,410,27,15,accent,display)
+ if not heavy then
+  for i=1,2 do
+   action(self,plate,right-left-231+(i-1)*111,5,104,26,"SLOT "..i,function() self.compareSlot=i self:rebuild() end,if slot==i then "hot" else "tile",13)
+  end
+ end
+ local cell=(right-left-22)/6
+ for i,name in {"DAMAGE","RPM","RELOAD","MAG","ADS","MOVE"} do
+  local x=14+(i-1)*cell
+  local v=a[i]
+  local fmt=({"%.1f","%.0f","%.2fs","%.0f","%.2fs","%.2fx"})[i]
+  local shown=fmt:format(v)
+  if i==1 and spec.pellets then shown=spec.pellets.." × "..spec.damage end
+  if spec.fire=="melee" and (i==3 or i==4 or i==5) then shown="—" end
+  words(plate,name,x,34,cell-4,17,12,fog,mono)
+  words(plate,shown,x,52,cell-4,29,21,paper,display)
+  local diff=v-b[i]
+  local good=if i==3 or i==5 then diff<0 else diff>0
+  local change=if shown=="—" or math.abs(diff)<.001 then "—" else (if diff>0 then "+" else "")..fmt:format(diff)
+  words(plate,change,x,81,cell-5,22,14,if change=="—" then fog elseif good then Theme.Health else Theme.Hot,mono)
+ end
+ words(host,"DRAG TO ROTATE",center-89,397,178,25,13,paper,mono,"center")
+ action(self,host,right-180,85,180,43,"TEST WEAPON",function()self:testGun()end,"paper",17)
+ if id=="revolver" then
+  action(self,host,right-180,137,180,35,if Config.values.volt then "VOLT   ON" else "VOLT   OFF",function()
+   Config.values.volt=not Config.values.volt
+   self.ctx.weapon:set_mods(id,self:picked_mods())
+   if self.armory.gun then self.armory.gun.key="" end
+   self.armory:focus(id,self:picked_mods())
+   self:rebuild()
+  end,if Config.values.volt then "hot" else "tile",15)
+ end
+
+local equipX=left
+	local equipY=if pale then 355 else 581
+	local equipW=right-left
+	local modAvailable=false
+	for _,part in Mods.SLOTS do
+		if #Mods.options(id,part.id)>0 then modAvailable=true break end
+	end
+	if D==1 then
+		local desc=words(host,info.about,left,504,equipW-280,60,16,paper,Theme.Body)
+		desc.TextWrapped=true
+	end
+	local step=math.floor((equipW-184)/2)
+	for _,slot in (if heavy then {3} else {1,2}) do
+		local equipped=prof.loadout[slot]==id
+		local caption=if equipped then "EQUIPPED  /  "..slot elseif owned then "EQUIP SLOT "..slot else "BUY  "..info.price.."   /   SLOT "..slot
+		action(self,host,equipX+(if slot==2 then step else 0),equipY,if heavy then step*2-10 else step-10,50,caption,function()
+			if equipped then return end
+			if owned then self:wear(slot,id) self:show_mods() else self:buy_gun(id,slot) end
+			self:rebuild()
+		end,if equipped then "paper" else "hot",15)
+	end
+	if owned and modAvailable then
+		action(self,host,equipX+2*step,equipY,184,50,if self.customizing then "DONE" else "ATTACHMENTS",function() self:customize(not self.customizing) end,if self.customizing then "paper" else "tile")
+	end
+end
+
+
+function Menu:toggle_row(panel,y,text,key,_)
+	local on=Config.values[key]
+	local w=panel.Size.X.Offset
+	words(panel,text,30,y,w-166,30,17,paper)
+	action(self,panel,w-126,y-1,96,32,if on then "ON" else "OFF",function()
+		self:put(key,not on)
+		self:rebuild()
+	end,if on then "hot" else "dark",15)
+end
+function Menu:choice_row(panel,y,text,key,options,names,lw)
+	local x=30+lw
+	words(panel,text,30,y,lw-10,32,17,paper)
+	local step=(panel.Size.X.Offset-30-x+5)/#options
+	for i,value in options do
+		action(self,panel,x+(i-1)*step,y,step-5,34,names[i],function()
+			self:put(key,value)
+			self:rebuild()
+		end,if Config.values[key]==value then "hot" else "dark",15)
+	end
+end
+function Menu:build_settings(screen)
+	local values=Config.values
+	local side=self.tab=="camera"
+	local w=if side then 520 else 1032
+	local h=560
+	local x=if side then (if values.cam_shoulder>0 then self.w-w-30 else 30) else (self.w-w)/2
+	if not side then
+		local curtain=frame(screen,0,0,self.w,self.h,ink,.40)
+		curtain.Active=true
+	else
+		local cx,cy=self.w/2,self.h/2
+		for _,k in {-1,1} do
+			frame(screen,cx+8*k-3,cy-1,6,2,Config.crosshair)
+			frame(screen,cx-1,cy+8*k-3,2,6,Config.crosshair)
+		end
+	end
+	local host=slab(screen,x,(self.h-h)/2,w,h,ink,.025,9)
+	self:mountBack(host)
+	host.Active=true
+	local function switch(tab)
+		if tab=="camera" then self.previousTab=self.tab end
+		self.tab=tab
+		self.waiting=nil
+		self:set_preview(tab=="camera")
+		self:rebuild()
+	end
+	local function close() self:close_page() end
+	local function reset() self:reset_tab() end
+	if side then
+		words(host,"CAMERA",27,16,260,44,32,paper,display)
+
+		local p=slab(host,10,78,500,396,Theme.Raised,.32)
+		for i,preset in PRESETS do
+			local chosen=math.abs(values.cam_distance-preset[2])<.01 and math.abs(values.cam_side-preset[3])<.01 and math.abs(values.cam_height-preset[4])<.01
+			action(self,p,24+(i-1)*115,21,108,38,preset[1],function()
+				values.cam_distance,values.cam_side,values.cam_height=preset[2],preset[3],preset[4]
+				self:rebuild()
+			end,if chosen then "hot" else "dark",15)
+		end
+		self:choice_row(p,87,"Shoulder","cam_shoulder",{-1,1},{"Left","Right"},150)
+		self:slider_row(p,144,"Distance","cam_distance",1.5,6,.1,"%.1f m",145)
+		self:slider_row(p,192,"Side offset","cam_side",0,2,.05,"%.2f m",145)
+		self:slider_row(p,240,"Height","cam_height",-.3,1,.05,"%.2f m",145)
+		self:slider_row(p,288,"Field of view","fov",65,100,1,"%d",145)
+		self:slider_row(p,336,"Shake","shake",0,1.5,.05,"%",145)
+		action(self,host,24,493,164,43,"RESET CAMERA",reset,"dark",15)
+		action(self,host,322,493,174,43,"DONE",close,"hot",18)
+		return
+	end
+	words(host,"SETTINGS",29,14,222,48,32,paper,display)
+	local panel=slab(host,247,16,769,528,Theme.Raised,.36)
+	for i,t in TABS do
+		local selected=self.tab==t[1]
+		local _,txt=action(self,host,21,96+(i-1)*55,204,47,string.upper(t[2]),function()switch(t[1])end,if selected then "hot" else "clear",18)
+		txt.Position=UDim2.fromOffset(17,0)
+		txt.TextXAlignment=Enum.TextXAlignment.Left
+		txt.Size=UDim2.fromOffset(180,47)
+		txt.FontFace=display
+		if selected then words(panel,string.upper(t[2]),27,2,445,40,30,paper,display) end
+	end
+
+	if not (self.tab=="keys" and Input.touch) then
+		action(self,panel,499,2,134,40,"RESET TAB",reset,"dark",14)
+	end
+	local function block(y,height)
+		return slab(panel,18,y,733,height,ink,.38,6)
+	end
+	local function section(s,y)
+		words(panel,s,26,y,600,26,15,accent,Theme.Heavy)
+	end
+	if self.tab=="game" then
+		section("INPUT",78)
+		local a=block(110,166)
+		self:slider_row(a,18,if Input.touch then "Look sensitivity" else "Mouse sensitivity","sens",.2,3,.05,"%.2fx",224)
+		self:slider_row(a,67,"Aim sensitivity","aim_sens",.2,1.5,.05,"%.2fx",224)
+		self:toggle_row(a,116,"Invert vertical look","invert_y",224)
+		section("COMBAT",301)
+		local b=block(337,165)
+		self:choice_row(b,20,"Aim view","aim_view",{1,2},{"First person","Third person"},224)
+		local names,numbers={},{}
+		for i,entry in Config.OUTLINES do names[i],numbers[i]=entry[1],i end
+		self:choice_row(b,93,"Enemy outline","outline",numbers,names,190)
+	elseif self.tab=="aim" then
+		local box=slab(panel,26,91,224,225,Color3.fromRGB(57,62,64),0)
+		self.cross_preview=box
+		self:draw_cross(box)
+		words(panel,"PRESETS",26,335,200,25,14,accent)
+		for i,set in {{"Dot",0,0,4,true},{"Cross",7,4,2,false},{"Fine",5,3,1,true}} do
+			action(self,panel,26+(i-1)*76,369,71,38,set[1],function()
+				values.cross_size,values.cross_gap,values.cross_width,values.cross_dot=set[2],set[3],set[4],set[5]
+				self:rebuild()
+			end,"dark",15)
+		end
+		local unified=values.cross_unified
+  local row=action(self,panel,26,427,224,56,"",function()
+   self:put("cross_unified",not unified)
+   self:rebuild()
+  end,"tile")
+  words(row,"All weapons",14,0,142,56,17,paper,Theme.Bold)
+  local track=frame(row,158,15,52,26,if unified then accent else rgb(94,90,94))
+  corner(track,13)
+  local knob=frame(track,if unified then 29 else 3,3,20,20,if unified then ink else paper)
+  corner(knob,10)
+  local p=slab(panel,268,91,477,410,ink,.35)
+		self:choice_row(p,22,"Mode","cross_dynamic",{true,false},{"Dynamic","Static"},125)
+		words(p,"Colour",30,81,120,31,17,paper)
+		for i,item in Config.CROSSHAIRS do
+			local b=action(self,p,155+(i-1)*59,78,54,38,"",function()self:put("crosshair",i) self:rebuild()end,if values.crosshair==i then "hot" else "dark")
+			slab(b,16,8,22,22,item[2],0,11)
+			if values.crosshair==i then slab(b,23,15,8,8,ink,0,4) end
+		end
+		self:slider_row(p,147,"Length","cross_size",0,20,1,"%d",124)
+		self:slider_row(p,199,"Gap","cross_gap",0,14,1,"%d",124)
+		self:slider_row(p,251,"Thickness","cross_width",1,5,1,"%d",124)
+		self:toggle_row(p,303,"Centre dot","cross_dot",124)
+		self:toggle_row(p,355,"Outline","cross_outline",124)
+	elseif self.tab=="keys" then
+		local rows=if Input.touch then TOUCH_HELP else Config.ACTIONS
+		local n=math.ceil(#rows/2)
+		for i,row in rows do
+			local px=20+math.floor((i-1)/n)*370
+			local py=80+(i-1)%n*(if Input.touch then 61 else 49)
+			local tile=slab(panel,px,py,357,if Input.touch then 56 else 43,ink,.34)
+			if Input.touch then
+				words(tile,row[1],14,3,329,24,15,accent)
+				words(tile,row[2],14,27,329,22,14,paper)
+			else
+				local id=row[1]
+				words(tile,row[2],13,0,193,43,15,paper)
+				local key=Config.key_name(id)
+				if id=="crouch" and Config.keys.crouch2 then key=key.." / "..Config.key_name("crouch2") end
+				action(self,tile,207,5,144,33,if self.waiting==id then "Press a key" else key,function()self.waiting=id self:rebuild()end,if self.waiting==id then "hot" else "paper",14)
+			end
+		end
+		if not Input.touch then words(panel,"LMB  Fire        RMB  Aim        1–5  Gear        M  Menu",26,478,717,30,14,fog,mono) end
+	elseif self.tab=="video" then
+		section("LIGHTING",83)
+		local p=block(117,143)
+		self:toggle_row(p,24,"Shadows","shadows",230)
+		self:toggle_row(p,87,"Bloom","bloom",230)
+		section("HUD",289)
+		self:toggle_row(block(325,82),26,"Show FPS","show_fps",230)
+	elseif self.tab=="sound" then
+		self:slider_row(block(88,86),28,"Master volume","vol_master",0,1,.05,"%",206)
+		section("MIX",205)
+		local p=block(241,257)
+		for i,s in {{"Weapons","vol_weapon"},{"Hits and shield","vol_hits"},{"Movement","vol_moves"},{"Interface","vol_ui"}} do
+			self:slider_row(p,22+(i-1)*60,s[1],s[2],0,1,.05,"%",206)
+		end
+	end
+end
+
+function Menu:build_pause(screen)
+	shade(screen,0,0,self.w*.66,self.h,0,.98)
+	local p=frame(screen,54,(self.h-352)/2,364,352)
+	skull_icon(p,21,24,1.65)
+	words(p,"MATCH MENU",58,0,308,48,36,paper,display)
+	words(p,"Match in progress",1,54,352,25,16,fog)
+	local list={{"RESUME",function()self:resume()end},{"SETTINGS",open(self,"settings")},{"BACK TO HUB",function()self:to_main()end}}
+	for i,item in list do
+		local b,txt=action(self,p,0,104+(i-1)*73,332,61,item[1],item[2],if i==1 then "hot" else "dark",23)
+		txt.Position=UDim2.fromOffset(23,0)
+		txt.Size=UDim2.fromOffset(256,61)
+		txt.TextXAlignment=Enum.TextXAlignment.Left
+
+	end
+end
+
+function Menu:build_utility(screen)
+	local back=frame(screen,0,0,self.w,self.h,ink,.38)
+	back.Active=true
+	local host=frame(screen,(self.w-1472*.86)/2,(self.h-462*.86)/2,1472,462) make("UIScale",host,{Scale=.86})
+
+	self:mountBack(host)
+	words(host,"GADGETS",0,13,450,49,35,paper,display)
+	for i,id in Utility.ORDER do
+		local info=Utility.LIST[id]
+		local equipped=Utility.equipped()==id
+		local x=(i-1)*372
+		local p=slab(host,x,68,356,385,ink,.035)
+		words(p,string.upper(info.title),20,14,252,36,23,paper,display)
+		words(p,tostring(info.cooldown).."s",273,14,61,36,16,accent,mono,"right")
+		local view=slab(p,18,65,320,147,Theme.Raised,.06)
+		self:gear_icon(view,id,nil,18,7,284,133)
+		local desc=words(p,info.about,21,222,314,79,16,paper,Theme.Body)
+		desc.TextWrapped=true
+		action(self,p,18,313,320,53,if equipped then "EQUIPPED" else "EQUIP",function()
+			if not equipped then self:equip_utility(id) end
+		end,if equipped then "hot" else "paper",20)
+	end
+end
+
 
 return Menu

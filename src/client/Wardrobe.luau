@@ -129,7 +129,7 @@ kit("samurai", {
 	shoes = { "War Sandals", { shoe = rgb(18, 14, 13) } },
 })
 kit("demon", {
-	head = { "Demon Horns", { open = true, covers = true, hair = rgb(14, 8, 10), swatch = rgb(230, 209, 173) } },
+	head = { "Demon Horns", { lift = .27, covers = true, hair = rgb(14, 8, 10), swatch = rgb(158, 19, 13) } },
 	face = { "Demon Face", { skin = rgb(168, 22, 20), swatch = rgb(168, 22, 20) } },
 	top = { "Lava Chest", { jacket = rgb(128, 14, 14), sleeve = rgb(150, 18, 16), belt = rgb(23, 15, 18) } },
 	back = { "Demon Wings", { swatch = rgb(84, 8, 13) } },

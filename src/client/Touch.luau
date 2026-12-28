@@ -47,7 +47,7 @@ function T.new(hud, weapon)
 			if kind == Enum.UserInputType.Touch then
 				self:set(true)
 			elseif kind == Enum.UserInputType.Keyboard or kind == Enum.UserInputType.MouseMovement
-				or kind == Enum.UserInputType.MouseButton1 then
+				or kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.MouseButton2 then
 				self:set(false)
 			end
 		end)

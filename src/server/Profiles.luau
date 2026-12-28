@@ -15,15 +15,13 @@ Profiles.__index = Profiles
 
 function Profiles.new()
 	local store = nil
-	pcall(function()
-		store = game:GetService("DataStoreService"):GetDataStore(STORE)
-	end)
+
 	return setmetatable({ store = store }, Profiles)
 end
 
 function Profiles.blank()
 	return {
-		skulls = 0, owned = { rifle = true, shotgun = true, launcher = true }, loadout = table.clone(Arsenal.DEFAULT_LOADOUT),
+		skulls = 2500, owned = { rifle = true, shotgun = true, launcher = true }, loadout = table.clone(Arsenal.DEFAULT_LOADOUT),
 		-- купленные обвесы ("ствол:обвес") и что на каком стволе стоит
 		mods_owned = {}, mods = {},
 		-- купленные скины ("c2", "g3") и отдельные вещи гардероба ("i:head:fedora")
@@ -33,7 +31,7 @@ function Profiles.blank()
 		-- настройки, надетые скины и клавиши: сервер только хранит и отдаёт обратно
 		settings = nil,
 		-- прогрессия: опыт, счёт за всё время, ежедневные награды, задания, подарки и коды
-		xp = 0, stats = { kills = 0, deaths = 0, heads = 0, streak = 0, skulls = 0 },
+		xp = 475, stats = { kills = 0, deaths = 0, heads = 0, streak = 0, skulls = 0 },
 		daily = { streak = 0, last = 0 }, quests = { day = 0, progress = {}, claimed = {} },
 		play = { day = 0, seconds = 0, claimed = {} }, codes = {},
 		loaded = false, persistent = false, dirty = false,

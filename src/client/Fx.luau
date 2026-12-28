@@ -329,4 +329,18 @@ function Fx.lamp(range: number, color: Color3)
 	end
 end
 
+function Fx.lightning(at,col,count)
+ for i=1,count do
+  local theta=math.pi*2*i/count
+  local dir=V(math.cos(theta),0,math.sin(theta))
+  local src=at+dir*.15
+  for j=1,7 do
+   local dst=at+dir*(j*.38)+V(math.random()*.55-.275,j*.38+math.random()*.55,math.random()*.55-.275)
+   Fx.streak(src,dst,col,.048,.26+j*.025)
+   if j%3==0 then Fx.streak(dst,dst+dir*.7+V(0,.35,0),col,.024,.22) end
+   src=dst
+  end
+ end
+ Fx.flash(at,.8,col,.23)
+end
 return Fx

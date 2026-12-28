@@ -26,9 +26,7 @@ Progress.__index = Progress
 
 function Progress.new(match)
 	local ordered = nil
-	pcall(function()
-		ordered = game:GetService("DataStoreService"):GetOrderedDataStore(TOP_STORE)
-	end)
+
 	return setmetatable({
 		match = match, ordered = ordered, top = {}, top_left = 2.0, second = 0, names = {},
 	}, Progress)

@@ -1,3 +1,4 @@
+local Arena=require(script.Parent.Arena)
 -- Приблуды на клавише G (вкладка UTILITY): крюк-кошка, световая граната и стимулятор
 local Mathx = require(script.Parent.Mathx)
 local Config = require(script.Parent.Config)
@@ -15,8 +16,9 @@ local exp, max = math.exp, math.max
 local Utility = {}
 Utility.__index = Utility
 
-Utility.ORDER = { "grapple", "flash", "stim" }
+Utility.ORDER = { "grapple", "flash", "stim", "blink" }
 Utility.LIST = {
+ blink={title="Teleport",tag="BLINK",cooldown=14,color=C(.23,.89,1),about="Throw a low-gravity grenade. Warp to its second bounce.",how="Select, hold RMB to preview, then LMB to throw."},
 	grapple = { title = "Grappling Hook", tag = "HOOK", cooldown = 10.0, color = C(0.35, 0.85, 1.0),
 		about = "Shoot a hook and reel yourself in. You cannot shoot while you fly.",
 		how = "Select the hook, aim at a surface, then fire. Jump or press the gadget key to release." },
@@ -136,6 +138,31 @@ function Utility.new(player)
 	}, Utility)
 end
 
+function Utility:blinkReady()
+ return self.state=="target" and Utility.equipped()=="blink"
+end
+function Utility:previewPath()
+ local now=os.clock()
+ if self.path and now<self.pathUntil then return self.path end
+ self.pathUntil=now+.065
+ local look=self.player.weapon:camera_cframe().LookVector
+ local g={pos=self.player.body.pos+V(0,.35,0),vel=look*12+V(0,2.4,0),bounces=0}
+ local path={}
+ for i=1,300 do
+  local prev=g.bounces
+  local n=Arena.advance(self.player.world,g)
+  if i%4==0 or g.bounces~=prev then
+   local p={pos=g.pos,bounce=g.bounces~=prev}
+   table.insert(path,p)
+   if n then
+    p.last=true p.safe=Arena.landing(self.player.world,g.pos,n)~=nil
+    break
+   end
+  end
+ end
+ self.path=path
+ return path
+end
 function Utility:targeting(): boolean
 	return self.state == "target"
 end
@@ -200,7 +227,13 @@ function Utility:use()
 	end
 	local info = Utility.LIST[kind]
 	self.cooldown, self.total = info.cooldown, info.cooldown
-	if kind == "flash" then
+	if kind=="blink" then
+  self:deselect()
+  self.thrown=.24 self.waitRelease=true
+  local look=self.player.weapon:camera_cframe().LookVector
+  self.launch_audio:play()
+  if self.onBlink then self.onBlink(look) end
+ elseif kind == "flash" then
 		-- бросок по взгляду, чуть вверх; из руки, но не сквозь стену
 		local look = self.player.weapon:camera_cframe().LookVector
 		local chest = self:chest()
@@ -265,7 +298,7 @@ end
 
 -- Руки заняты: на крюке, во время укола и под стимулятором стрелять нельзя
 function Utility:busy(): boolean
-	return self:targeting() or self:holding() or self.inject ~= nil or self.boost > 0
+	return (self.thrown or 0)>0 or self:targeting() or self:holding() or self.inject ~= nil or self.boost > 0
 end
 
 -- Каким цветом сейчас тянется шлейф копий
@@ -307,6 +340,7 @@ function Utility:cancel()
 		self.on_rope(nil)
 	end
 	self.state = ""
+ self.path=nil self.waitRelease=false self.thrown=0
 	self.boost, self.lower, self.tail, self.flashed = 0, 0, 0, 0
 	self.inject = nil
 	if self.syringe then
@@ -342,14 +376,18 @@ function Utility:update(delta: number)
 	self.cooldown = max(self.cooldown - delta, 0)
 	self.deny = max(self.deny - delta, 0)
 	local down, fire = Input.held("utility"), Input.fire()
-	if down and not self.was then
+	self.thrown=max(0,(self.thrown or 0)-delta)
+ if not fire and not Input.aim() then self.waitRelease=false end
+ if down and not self.was then
 		if self:holding() then
 			self:release(false)
 		elseif self:targeting() then
 			self:deselect()
-		elseif Utility.equipped() == "grapple" and self.cooldown <= 0 then
+		elseif (Utility.equipped()=="grapple" or Utility.equipped()=="blink") and self.cooldown<=0 then
+   self.path=nil
 			local weapon = self.player.weapon
 			weapon:stop_actions()
+   if Utility.equipped()=="blink" then weapon:stop_reload() end
 			weapon:stop_drink()
 			weapon.click_left = 0
 			self.state = "target"
@@ -357,7 +395,7 @@ function Utility:update(delta: number)
 			self:use()
 		end
 	elseif self:targeting() then
-		if not Input.captured() or Utility.equipped() ~= "grapple" then
+		if not Input.captured() or (Utility.equipped() ~= "grapple" and not self:blinkReady()) then
 			self:deselect()
 		elseif fire and not self.fireWas then
 			self:use()
@@ -440,6 +478,19 @@ end
 
 -- Трос от левой руки. root: где стоит персонаж в этом кадре
 function Utility:draw(root: CFrame, folder: Instance)
+ local hand=self.player.model.blinkHand
+ if self:blinkReady() and hand then
+  if not self.heldBlink then
+   local body=part(folder,V(.12,.17,.12),C(.04,.12,.19))
+   local band=part(folder,V(.133,.038,.133),C(.14,.92,1),Enum.Material.Neon)
+   local pin=part(folder,V(.065,.033,.065),C(.34,.44,.53))
+   self.heldBlink={body,band,pin}
+  end
+  local cf=self.player.model.upper:world(root)*CFrame.new(hand+V(0,.045,-.061))*CFrame.Angles(-.24,0,.17)
+  for i,obj in self.heldBlink do obj.Transparency=0 obj.CFrame=Mathx.studs(cf*CFrame.new(0,if i==3 then .1 else 0,0)) end
+ elseif self.heldBlink then
+  for _,obj in self.heldBlink do obj.Transparency=1 end
+ end
 	if not self:holding() then
 		if self.rope then
 			self.rope:hide()

@@ -25,10 +25,10 @@ Skulls.RED = RED
 -- Сам череп из блоков
 function Skulls.build()
 	local root = Node.new(nil)
-	local bone = C(0.035, 0.035, 0.045)
-	local shade = C(0.075, 0.07, 0.085)
+	local bone = C(1,.075,.105)
+	local shade = C(.62,.013,.045)
 	local pit = C(0.16, 0.0, 0.0)
-	local fire = RED
+	local fire = C(.04,.002,.006)
 	local function box(size, at, color, glow)
 		local node = Node.box(root, size, at, color)
 		if glow then
@@ -85,10 +85,10 @@ local function light(parent, range: number, brightness: number)
 end
 
 -- Ореол: круги один в другом, чем ближе к центру, тем плотнее
-local function halo(part: Part)
+local function halo(part: Part, scale: number)
 	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromScale(1.35 * S, 1.35 * S)
-	gui.StudsOffset = V(0, 0, -1.5)
+	gui.Size = UDim2.fromScale(1.35 * S * scale, 1.35 * S * scale)
+	gui.StudsOffset = V(0, 0, -1.5*scale)
 	gui.LightInfluence = 0
 	gui.MaxDistance = 400
 	gui.Parent = part
@@ -110,6 +110,27 @@ local function halo(part: Part)
 	return circles
 end
 
+function Skulls.glow(parent,scale)
+ local core=ghost(parent,"SkullGlow")
+ local circles=halo(core,scale)
+ local lamp=light(core,2.8*scale,0)
+ return core,circles,lamp
+end
+
+function Skulls.pulse(skull,pos,age,strength)
+ local beat=.5+.5*sin(age*5)
+ skull.core.CFrame=CFrame.new(pos*S)
+ skull.lamp.Brightness=(1.4+beat*1.2)*strength
+ local alpha=(.6+beat*.4)*strength
+ for i,circle in skull.circles do
+  circle.BackgroundTransparency=1-(if i>6 then .11 else .065)*alpha
+ end
+end
+
+function Skulls.outline(holder)
+ return Marks.outline(holder,RED)
+end
+
 function Skulls.new(world, folder: Instance)
 	-- одна обводка на все черепа: видимые лежат в Seen, остальные в Hidden
 	local seen = Instance.new("Model")
@@ -118,7 +139,7 @@ function Skulls.new(world, folder: Instance)
 	local hidden = Instance.new("Model")
 	hidden.Name = "Hidden"
 	hidden.Parent = folder
-	local line = Marks.outline(seen, RED)
+	local line = Skulls.outline(seen)
 	line.Enabled = true
 	return setmetatable({
 		world = world, folder = folder, list = {}, seen = seen, hidden = hidden, watched = 0,
@@ -137,10 +158,9 @@ function Skulls:drop(id: number, at: Vector3, value: number?)
 	model.scale = Vector3.one * (1.15 + min(value - 1, 8) * 0.09)
 	model:render(CFrame.new(at), holder)
 
-	local core = ghost(self.folder, "SkullGlow")
-	local circles = halo(core)
-	local lamp = light(core, 2.8, 2.0)
-	if value > 1 then
+	local core,circles,lamp=Skulls.glow(self.folder,1)
+ 
+if value > 1 then
 		local tag = Instance.new("BillboardGui")
 		tag.Size = UDim2.fromScale(1.4 * S, 0.45 * S)
 		tag.StudsOffset = V(0, 0.55 * S, 0)
@@ -299,17 +319,13 @@ end
 function Skulls:render(delta: number, camera: Vector3)
 	for _, skull in self.list do
 		local to = camera - skull.pos
-		local beat = 0.5 + 0.5 * sin(skull.age * 5)
+		
 		skull.model.visible = not (skull.age > LIFE - 6 and skull.age % 0.3 >= 0.2)
 		skull.model.cf = rotY(math.atan2(-to.X, -to.Z) + sin(skull.age * 1.7) * 0.45) * rotZ(sin(skull.age * 2.1) * 0.08)
 		skull.model:render(CFrame.new(skull.pos), skull.holder)
-		skull.core.CFrame = CFrame.new(skull.pos * S)
-		skull.lamp.Brightness = 1.4 + beat * 1.2
-		local alpha = 0.6 + beat * 0.4
-		for i, circle in skull.circles do
-			circle.BackgroundTransparency = 1 - (if i > 6 then 0.11 else 0.065) * alpha
-		end
-		skull.beam.Enabled = not skull.flying
+		Skulls.pulse(skull,skull.pos,skull.age,1)
+  
+skull.beam.Enabled = not skull.flying
 		for k, ring in skull.rings do
 			ring.Transparency = if skull.flying then 1 else (if k == 1 then 0.87 else 0.78)
 			ring.CFrame = CFrame.new(V(skull.pos.X, skull.floor + 0.02 + k * 0.004, skull.pos.Z) * S) * CFrame.Angles(0, 0, math.pi / 2)

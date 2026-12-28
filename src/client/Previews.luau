@@ -180,7 +180,11 @@ local function gadget(kind: string)
 	elseif kind == "stim" then
 		Guns.syringe(root).node.visible = true
 		root.cf = CFrame.Angles(0, 0, rad(18))
-	elseif kind == "flash" then
+	elseif kind=="blink" then
+ Node.box(root,V(.135,.19,.135),Vector3.zero,dark)
+ for _,y in {-.08,0,.08} do Node.box(root,V(.15,.021,.15),V(0,y,0),C(.2,.94,1)) end
+ Node.box(root,V(.07,.05,.07),V(0,.115,0),steel)
+ elseif kind == "flash" then
 		local gold = C(1, 0.79, 0.26)
 		Node.box(root, V(0.13, 0.22, 0.13), Vector3.zero, dark)
 		for _, y in { -0.085, 0.085 } do
@@ -208,8 +212,16 @@ local function gadget(kind: string)
 	return root
 end
 
+function Previews.logo(parent,x,y,s)
+ local skull=require(script.Parent.Skulls).build()
+ local parts=collect(skull)
+ 
+local v=viewport(parts,1,{-14,.12})
+ v.BackgroundTransparency=1 v.Size=UDim2.fromOffset(s,s) v.Position=UDim2.fromOffset(x,y) v.Parent=parent
+ return v
+end
 function Previews.icon(kind: string, mods, aspect: number, silhouette: boolean?)
-	local gun = kind ~= "grapple" and kind ~= "flash" and kind ~= "stim" and kind ~= "potion"
+	local gun = kind ~= "blink" and kind ~= "grapple" and kind ~= "flash" and kind ~= "stim" and kind ~= "potion"
 	local root = if gun then Armory.model(kind, mods or {}, if silhouette then 1 else nil) else gadget(kind)
 	local list = collect(root, function(node) return node.role ~= "hand", true end)
 	local white = C(1, 1, 1)

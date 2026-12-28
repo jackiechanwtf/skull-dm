@@ -1,23 +1,55 @@
 -- Клавиши и мышь. Короткий тычок между двумя шагами симуляции не теряется
 local UIS = game:GetService("UserInputService")
+local Players = game:GetService("Players")
+local studio = game:GetService("RunService"):IsStudio()
 local GuiService = game:GetService("GuiService")
 
 local Config = require(script.Parent.Config)
 
 -- virtual: «нажатые клавиши» от пальцев на телефоне, touch: играем пальцами
 local I = { latched = {}, virtual = {}, touch = false, wheel = 0, focused = true }
+local RMB = Enum.UserInputType.MouseButton2
+local aimHeld = false
+
+-- События игровой мыши и сырой ввод пишут одно состояние. Отпускание
+-- из любого источника снимает удержание, даже если за это время открылось меню.
+local function setAim(down, source)
+	aimHeld = down and I.captured()
+	if studio then
+		print("[SlideRMB]", source, down, "captured", I.captured(), "shift", UIS:IsKeyDown(Enum.KeyCode.LeftShift),
+			"ctrl", UIS:IsKeyDown(Enum.KeyCode.LeftControl), "C", UIS:IsKeyDown(Enum.KeyCode.C))
+	end
+end
 
 function I.start()
+	local mouse = Players.LocalPlayer:GetMouse()
+	mouse.Button2Down:Connect(function() setAim(true, "mouse") end)
+	mouse.Button2Up:Connect(function() setAim(false, "mouse") end)
+	UIS.InputEnded:Connect(function(input)
+		if input.UserInputType == RMB then setAim(false, "input") end
+	end)
 	UIS.InputBegan:Connect(function(input, processed)
 		I.focused = true
+		if input.UserInputType == RMB then
+			setAim(true, if processed then "processed" else "input")
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.Keyboard and I.captured() and not Config.frozen
+			and (input.KeyCode == Config.keys.crouch or input.KeyCode == Config.keys.crouch2) then
+			I.latched[input.KeyCode] = true
+			return
+		end
 		if processed then
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.Keyboard then
 			I.latched[input.KeyCode] = true
-		elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 then
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
 			I.latched[input.UserInputType] = true
 		end
+	end)
+	GuiService.MenuOpened:Connect(function()
+		aimHeld = false
 	end)
 	UIS.InputChanged:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseWheel then
@@ -29,6 +61,7 @@ function I.start()
 	end)
 	UIS.WindowFocusReleased:Connect(function()
 		I.focused = false
+		aimHeld = false
 	end)
 end
 
@@ -57,7 +90,7 @@ function I.held(action: string): boolean
 	if action == "aim_view" and Config.keys.aim_view == Enum.KeyCode.B then
 		return down(Enum.KeyCode.Comma)
 	end
-	return action == "crouch" and down(Config.keys.crouch2)
+	return action == "crouch" and Config.keys.crouch2 ~= nil and down(Config.keys.crouch2)
 end
 
 function I.number(i: number): boolean
@@ -84,10 +117,11 @@ function I.fire(): boolean
 end
 
 function I.aim(): boolean
-	if I.touch then
-		return I.captured() and I.virtual.aim == true
+	if not I.captured() then
+		aimHeld = false
+		return false
 	end
-	return button(Enum.UserInputType.MouseButton2)
+	return aimHeld or UIS:IsMouseButtonPressed(RMB) or (I.touch and I.virtual.aim == true)
 end
 
 function I.take_wheel(): number

@@ -75,7 +75,7 @@ function Canvas:take(kind: string)
 				corner.Parent = object
 			elseif kind == "tile" or kind == "feed" or kind == "ammo" then
 				local corner = Instance.new("UICorner")
-				corner.CornerRadius = UDim.new(0, if kind == "feed" then 11 else 15)
+				corner.CornerRadius = UDim.new(0, if kind == "feed" then 5 else 7)
 				corner.Parent = object
 				if kind ~= "tile" then
 					local gradient = Instance.new("UIGradient")
@@ -127,7 +127,7 @@ function Canvas:slot(x, y, size, selected, color)
 	local tile = self:rect(x, y, size, size, Theme.Navy, 0.65, "gearTile")
 	if not tile.edge then
 		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 15)
+		corner.CornerRadius = UDim.new(0, ({3,19,7})[Theme.Edition])
 		corner.Parent = tile.object
 		local edge = Instance.new("UIStroke")
 		edge.Thickness = 2

@@ -3,6 +3,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterPlayer = game:GetService("StarterPlayer")
 local client = StarterPlayer:WaitForChild("StarterPlayerScripts"):WaitForChild("SkullDM")
+local Arena=require(client:WaitForChild("Arena"))
 local Mathx = require(client:WaitForChild("Mathx"))
 local Rules = require(client:WaitForChild("Rules"))
 local Perks = require(client:WaitForChild("Perks"))
@@ -60,7 +61,8 @@ function Match.new(world, data, send)
 	for id, crate in data.crates or {} do
 		self.crates[id] = { at = crate.at, box = crate.box, reach = crate.reach, hp = Rules.CRATE_HP, back = 0 }
 	end
-	return self
+	self.citySpawns=self.spawns self.arena=1 self.nextEvent=55 self.mult=1
+ return self
 end
 
 -- Точки появления: главная и свободные места позади каждого бота
@@ -264,7 +266,8 @@ end
 
 function Match:spawn(actor)
 	local spot, yaw = self:pick_spawn(actor)
-	actor.deployed, actor.alive = true, true
+	actor.orb=nil actor.blinkAt=nil
+ actor.deployed, actor.alive = true, true
 	actor.pos, actor.yaw, actor.model_yaw, actor.pitch, actor.flags = spot, yaw, yaw, 0, 0
 	if not Perks.KEEP_AFTER_DEATH then
 		actor.perks:reset()
@@ -325,7 +328,7 @@ function Match:kill(victim, attacker, from: Vector3?, how)
 		end
 	end
 	self.send.all("death", victim.id, if attacker then attacker.id else 0, victim.pos, from or victim.pos,
-		if how then how.gun else "", how ~= nil and how.head == true)
+		if how then how.gun else "", how ~= nil and how.head == true, how and how.gun=="revolver" and attacker and attacker.volt==true)
 	self.progress:on_kill(attacker, victim, how)
 	if attacker and attacker ~= victim and attacker.kind == "player" and attacker.kills >= Rules.FINALE_KILLS then
 		self:start_finale(attacker)
@@ -337,12 +340,28 @@ function Match:start_finale(winner)
 	if self.finale then
 		return
 	end
-	self.finale = { left = Rules.FINALE_TIME }
+	self.finale = { left = Rules.FINALE_TIME } self.mult=1 self.eventUntil=nil self.send.all("modifier",1,0)
 	self.send.all("finale", winner.id, winner.name, winner.skin, winner.wear)
 end
 
 function Match:new_match()
 	self.finale = nil
+ self.nextEvent=self.time+55
+ table.clear(self.bots.bullets)
+ local seats={}
+ if self.arena~=1 then
+ for x=-24,24,6 do
+ for z=-24,24,6 do
+ local p=V(x,(self.arena-1)*100+1,z)
+ if self.world:fits(p,1.96,.6) then table.insert(seats,p) end
+ end end end
+ for _,bot in self.bots.list do
+ bot.home=bot.home or bot.pos
+ bot.pos=if #seats>0 then table.remove(seats,math.random(#seats)) else bot.home
+ bot.history={}
+ self.bots:revive(bot)
+ end
+ self.send.all("arena",self.arena)
 	for id in self.skulls do
 		self.send.all("skull_gone", id)
 	end
@@ -393,7 +412,8 @@ function Match:damage(victim, amount: number, attacker, from: Vector3?, how)
 	if not victim.alive or victim.safe > 0 or amount <= 0 then
 		return
 	end
-	amount = self:guard(victim, amount, from)
+	amount=math.round(amount*(self.mult or 1))
+ amount = self:guard(victim, amount, from)
 	if amount <= 0 then
 		return
 	end
@@ -514,7 +534,7 @@ function Match:shot(actor, kind, points, hits, crates)
 	local origin = actor.pos + V(0, 0.45, 0)
 	if type(crates) == "table" then
 		for i = 1, math.min(#crates, 3) do
-			self:hit_crate(actor, crates[i], points)
+			if table.find(crates,crates[i])==i then self:hit_crate(actor,crates[i],points,kind) end
 		end
 	end
 	for _, hit in hits do
@@ -559,7 +579,7 @@ function Match:launch(actor, kind, pid, origin, velocity)
 			actor.shells[id] = nil
 		end
 	end
-	actor.shells[pid] = { kind = kind, origin = origin, speed = speed, at = self.time }
+	actor.shells[pid] = { kind = kind, origin = origin, velocity=velocity, speed = speed, at = self.time }
 	self.send.others(actor.player, "launch", actor.id, kind, pid, origin, velocity)
 end
 
@@ -630,21 +650,26 @@ function Match:impact(actor, pid, point, target_id, zone, crate)
 		return
 	end
 	if type(crate) == "number" and crate ~= 0 then
-		self:hit_crate(actor, crate, { point })
+		self:hit_crate(actor, crate, { point },kind)
 	end
 	if not target or target == actor or not near_history(target, point) then
 		return
 	end
-	-- стрела летит дугой: сквозь стены нельзя ни напрямую, ни через верх
-	local function open(from: Vector3, to: Vector3): boolean
-		local hit = self.world:raycast(from, to)
-		return not hit or (hit.position - to).Magnitude < 0.4
-	end
-	local over = (shell.origin + point) / 2 + V(0, 2.5, 0)
-	if not (open(shell.origin, point) or (open(shell.origin, over) and open(over, point))) then
-		return
-	end
-	local weight = if type(zone) == "string" and Rules.ZONE[zone] then Rules.ZONE[zone] else 1
+	-- Flight and collision checks use the same trajectory as Projectiles.
+ if not gun.drag then return end
+ local pos,vel=shell.origin,shell.velocity
+ local valid=false
+ for i=1,math.ceil(min(gun.life,elapsed+.35)*30) do
+  local finish,nextVel=Arsenal.arrowStep(pos,vel,gun,1/30)
+  local d=finish-pos
+  local nearest=pos+d*math.clamp((point-pos):Dot(d)/max(d:Dot(d),.000001),0,1)
+  local hit=self.world:raycast(pos,finish)
+  if (nearest-point).Magnitude<.16 and (not hit or hit.distance+.04>=(nearest-pos).Magnitude) then valid=true break end
+  if hit then break end
+  pos,vel=finish,nextVel
+ end
+ if not valid then return end
+local weight = if type(zone) == "string" and Rules.ZONE[zone] then Rules.ZONE[zone] else 1
 	local amount = Rules.arrow(shell.speed, gun) * weight * boost
 	self.send.others(actor.player, "boom", actor.id, pid, kind, point, true)
 	self:damage(target, floor(amount + 0.5), actor, shell.origin, { gun = kind, head = zone == "head" })
@@ -657,7 +682,7 @@ function Match:melee(actor, kind, list, points, crates)
 	end
 	self.send.others(actor.player, "melee", actor.id, kind)
 	if type(points) == "table" and type(crates) == "table" and vector(points[1]) then
-		self:hit_crate(actor, crates[1], { points[1] })
+		if (points[1]-actor.pos).Magnitude<=gun.range+.8 then self:hit_crate(actor,crates[1],{points[1]},kind) end
 	end
 	local boost = actor.perks:more("damage", Perks.STEP.damage)
 	local origin = actor.pos + V(0, 0.35, 0)
@@ -671,7 +696,9 @@ function Match:melee(actor, kind, list, points, crates)
 			continue
 		end
 		done[target] = true
-		if (point - origin).Magnitude <= gun.range + HIT_SLACK and near_history(target, point) and self:clear_line(actor, point) then
+		local aim=(rotY(actor.yaw)*CFrame.Angles(actor.pitch,0,0)).LookVector
+  local picked=Arena.blade(origin,aim,target.pos,gun.range,self.world)
+  if picked and near_history(target,point) and (point-target.pos).Magnitude<1.6 then
 			self:damage(target, floor(gun.damage * boost + 0.5), actor, actor.pos, { gun = kind })
 		end
 	end
@@ -686,28 +713,23 @@ function Match:break_crate(actor, id, crate)
 	self.send.all("crate", id, 0)
 end
 
--- Ящик: две пули, и из него выпадает череп. Потом встаёт снова
-function Match:hit_crate(actor, id, points)
-	local crate = self.crates[id]
-	if not crate or crate.hp <= 0 or (crate.at - actor.pos).Magnitude > MAX_RANGE then
-		return
-	end
-	for _, point in points do
-		if (point - crate.at).Magnitude <= crate.reach and self:clear_line(actor, point) then
-			crate.hp -= 1
-			if crate.hp <= 0 then
-				crate.box.off = true
-				crate.back = Rules.CRATE_RESPAWN
-				self:drop_skull(crate.at + V(0, 0.5, 0), 1)
-				self.progress:on_crate(actor)
-			end
-			self.send.all("crate", id, crate.hp)
-			return
-		end
-	end
+-- Суммарный урон попавших в ящик дробин.
+function Match:hit_crate(actor,id,points,kind)
+ local crate=self.crates[id]
+ local gun=actor.specs[kind] or Arsenal.GUNS[kind]
+ if not gun or not crate or crate.hp<=0 or (crate.at-actor.pos).Magnitude>MAX_RANGE then return end
+ local count=0
+ for _,point in points do
+  if (point-crate.at).Magnitude<=crate.reach and self:clear_line(actor,point) then
+   count+=1
+   if count>=(gun.pellets or 1) then break end
+  end
+ end
+ if count==0 then return end
+ local amount=if kind=="railgun" then Rules.CRATE_HP else math.max(1,math.round(count*gun.damage))
+ crate.hp-=amount
+ if crate.hp<=0 then self:break_crate(actor,id,crate) else self.send.all("crate",id,crate.hp) end
 end
-
--- Сообщения от клиентов ------------------------------------------------------
 
 local function index(value, limit: number): number
 	if type(value) ~= "number" or value ~= value then
@@ -731,12 +753,31 @@ function Match:message(player, what, ...)
 				table.insert(crates, { id, crate.hp })
 			end
 		end
-		self.send.to(player, "welcome", actor.id, self:roster(), skulls, self.bots.fire, crates, self:score_list())
+		self.send.to(player,"arena",self.arena)
+ if self.eventUntil then self.send.to(player,"modifier",self.mult,self.eventUntil-self.time) end
+ self.send.to(player, "welcome", actor.id, self:roster(), skulls, self.bots.fire, crates, self:score_list())
 		self:send_profile(actor)
 		-- клиент мог начать слушать позже, чем прочиталось сохранение
 		self.progress:ready(actor)
-	elseif what == "look" or what == "deploy" then
-		local skin, gun_skin, wear = ...
+	elseif what=="vote" then
+  local index=...
+  local f=self.finale
+  if f and f.votes and actor.deployed and (index==1 or index==2 or index==3) and not f.votes[player.UserId] then
+   f.votes[player.UserId]=index f.count[index]+=1
+   self.send.all("ballot",f.count,math.max(f.left,0))
+  end
+ elseif what=="blink" then
+  local aim=...
+  if not self.finale and actor.deployed and actor.alive and vector(aim) and aim.Magnitude>.01 and not actor.orb and self.time>=(actor.blinkAt or 0) then
+   local origin=actor.pos+V(0,.35,0)
+   local vel=aim.Unit*12+V(0,2.4,0)
+   actor.orb={pos=origin,vel=vel,bounces=0,age=0,rest=0}
+   actor.blinkAt=self.time+13.8
+   self.send.all("orb",origin,vel)
+  end
+ elseif what == "look" or what == "deploy" then
+		local skin, gun_skin, wear,volt = ...
+  if what=="deploy" then actor.volt=volt==true end
 		skin, gun_skin = index(skin, #Skins.CHARACTERS), index(gun_skin, #Skins.GUNS)
 		-- чужой скин без покупки не надеть
 		actor.skin = if Profiles.has_skin(actor.profile, "character", skin) then skin else 1
@@ -1101,12 +1142,59 @@ function Match:snapshot()
 	end
 end
 
+function Match:worldStep(dt)
+ if self.finale then return end
+ if self.eventUntil and self.time>=self.eventUntil then
+  self.eventUntil=nil self.mult=1 self.send.all("modifier",1,0)
+ elseif self.time>=self.nextEvent then
+  self.mult=if math.random()<.5 then 3 else .5
+  self.eventUntil=self.time+30 self.nextEvent=self.time+math.random(90,135)
+  self.send.all("modifier",self.mult,30)
+ end
+ for _,a in self.actors do
+  local g=a.orb
+  if not g then continue end
+  if not a.alive or not a.deployed then a.orb=nil continue end
+  g.rest+=dt g.age+=dt
+  while g.rest>=1/60 do
+   g.rest-=1/60
+   local normal=Arena.advance(self.world,g)
+   if normal or g.age>8 then
+    a.orb=nil
+    local dst=normal and Arena.landing(self.world,g.pos,normal)
+    if dst and math.abs(dst.Y-a.pos.Y)<45 then
+     for _,other in self.actors do
+      if other~=a and other.alive and (other.pos-dst).Magnitude<.88 then dst=nil break end
+     end
+    else dst=nil end
+    if dst then
+     local from=a.pos
+     a.pos=dst a.history={} a.state_at=self.time
+     self.send.all("blink",a.id,from,dst)
+    else self.send.to(a.player,"toast","No safe landing") end
+    break
+   end
+  end
+ end
+end
 function Match:step(delta: number)
+ self:worldStep(delta)
 	self.time += delta
 	if self.finale then
 		self.finale.left -= delta
 		if self.finale.left <= 0 then
-			self:new_match()
+			local f=self.finale
+   if not f.votes then
+    f.votes={} f.count={0,0,0} f.left=9
+    self.send.all("ballot",f.count,9)
+   else
+    local best=math.max(table.unpack(f.count))
+    local picks={}
+    for i,n in f.count do if n==best then table.insert(picks,i) end end
+    self.arena=if best==0 then self.arena else picks[math.random(#picks)]
+    self.spawns=if self.arena==1 then self.citySpawns else self.world.rooms[self.arena].spawns
+    self:new_match()
+   end
 		end
 	end
 	self:step_players(delta)

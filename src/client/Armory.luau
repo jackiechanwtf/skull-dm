@@ -124,7 +124,7 @@ end
 local function workbench(room)
 	local rgb = Color3.fromRGB
 	local black, iron, steel = rgb(22, 27, 32), rgb(39, 49, 56), rgb(74, 86, 91)
-	local canvas, brass = rgb(81, 87, 67), rgb(173, 137, 82)
+	local canvas, brass = rgb(48,43,43), rgb(173, 137, 82)
 	local metal = Enum.Material.Metal
 	local function box(x, y, z, w, h, d, color, material)
 		-- Камера смещена влево из-за списка оружия. Компенсируем параллакс
@@ -134,10 +134,10 @@ local function workbench(room)
 	end
 
 	box(0, 0, -1.88, 24, 8, 0.18, iron)
-	box(0, 0, -1.73, 3.42, 3, 0.12, rgb(82, 98, 109))
+	box(0, 0, -1.73, 3.42, 3, 0.12, rgb(115,99,82))
 	box(0, 1.21, -1.46, 3.55, 0.28, 0.65, black, metal)
 	box(0, 1.05, -1.35, 2.45, 0.075, 0.38, iron)
-	box(0, 1.006, -1.35, 2.32, 0.018, 0.31, rgb(154, 168, 172), Enum.Material.Neon)
+	box(0, 1.006, -1.35, 2.32, 0.018, 0.31, rgb(255,202,79), Enum.Material.Neon)
 	box(0, -0.85, -0.69, 20, 0.14, 2.1, steel, metal)
 	box(0, -0.77, -0.55, 2.87, 0.02, 1.49, iron)
 	box(0, -1.89, -0.6, 20, 2, 1.8, black)
@@ -176,7 +176,7 @@ local function workbench(room)
 		end
 		box(cx, -0.56, -0.36, 0.26, 0.048, 0.05, black)
 	end
-	lamp(room, V(0.24, 0.78, -1.02), 2.75, 1.55, rgb(207, 231, 244))
+	lamp(room, V(0.24, 0.78, -1.02), 2.75, 1.55, rgb(255,202,138))
 	lamp(room, V(-0.55, 0.49, 0.95), 3.2, 0.78, rgb(255, 242, 222))
 end
 

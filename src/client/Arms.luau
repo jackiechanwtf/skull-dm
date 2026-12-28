@@ -249,7 +249,8 @@ return function(Guns, kit)
 		-- стволы с цевьём переламываются вокруг оси под коробкой
 		local barrels = group(node, V(0, -0.035, -0.035))
 		for _, x in { -0.025, 0.025 } do
-			box(barrels, V(0.044, 0.044, 0.54), V(x, 0.058, -0.27), STEEL)
+			for _,z in {-.485,-.455,-.321} do box(barrels,V(.049,.049,.015),V(x,.058,z),DARK,"trim") end
+ box(barrels, V(0.044, 0.044, 0.54), V(x, 0.058, -0.27), STEEL)
 			box(barrels, V(0.052, 0.052, 0.022), V(x, 0.058, -0.53), GOLD, "accent")
 			box(barrels, V(0.028, 0.028, 0.004), V(x, 0.058, -0.543), BLACK)
 			box(barrels, V(0.03, 0.03, 0.008), V(x, 0.058, 0.002), BRASS, "shell")
@@ -530,8 +531,10 @@ return function(Guns, kit)
 			string_part.material = Enum.Material.SmoothPlastic
 		end
 		local arrow = group(node, V(0.026, 0, 0.1))
-		box(arrow, V(0.012, 0.012, 0.52), V(0, 0, -0.25), C(0.72, 0.55, 0.32), "shell")
-		local head = turn(box(arrow, V(0.026, 0.026, 0.05), V(0, 0, -0.525), SILVER, "shell"), rotZ(0.785))
+ neon(arrow,V(.034,.034,.032),V(0,0,-.012),ORANGE)
+ neon(arrow,V(.031,.031,.023),V(0,0,-.468),ORANGE)
+		box(arrow, V(.023,.023,.52), V(0, 0, -0.25), C(0.72, 0.55, 0.32), "shell")
+		local head = turn(box(arrow, V(.049,.049,.07), V(0, 0, -0.525), SILVER, "shell"), rotZ(0.785))
 		box(arrow, V(0.004, 0.05, 0.085), V(0, 0, -0.04), RED, "shell")
 		box(arrow, V(0.05, 0.004, 0.085), V(0, 0, -0.04), RED, "shell")
 		local glow = neon(arrow, V(0.034, 0.034, 0.06), V(0, 0, -0.525), ORANGE)
@@ -596,10 +599,12 @@ return function(Guns, kit)
 		neon(node, V(0.006, 0.006, 0.006), V(0, 0.096, -0.19), GREEN)
 		pistol_grip(node, V(0, -0.11, 0.15), BLACK)
 		local mag = group(node, V(0, 0.056, -0.17))
-		box(mag, V(0.012, 0.012, 0.3), Vector3.zero, C(0.72, 0.55, 0.32), "shell")
-		turn(box(mag, V(0.026, 0.026, 0.045), V(0, 0, -0.165), SILVER, "shell"), rotZ(0.785))
-		box(mag, V(0.004, 0.036, 0.06), V(0, 0, 0.12), GREEN, "shell")
-		box(mag, V(0.036, 0.004, 0.06), V(0, 0, 0.12), GREEN, "shell")
+ neon(mag,V(.029,.029,.026),V(0,0,.14),C(.13,.85,1))
+ neon(mag,V(.028,.028,.021),V(0,0,-.126),C(.13,.85,1))
+		box(mag, V(.021,.021,.3), Vector3.zero, C(0.72, 0.55, 0.32), "shell")
+		turn(box(mag, V(.042,.042,.058), V(0, 0, -0.165), SILVER, "shell"), rotZ(0.785))
+		box(mag, V(0.004, 0.036, 0.06), V(0, 0, 0.12), C(.13,.85,1), "shell")
+		box(mag, V(0.036, 0.004, 0.06), V(0, 0, 0.12), C(.13,.85,1), "shell")
 		local parts = done({ strings = strings, string_tip = V(0.246, 0.034, -0.238), cocked = -0.01, loose = -0.245,
 			mag = mag, mag_size_block = V(0.02, 0.02, 0.3), stock = { butt }, muzzle = V(0, 0.056, -0.37),
 			ext = { at = V(0, 0, 0.08), size = V(0.02, 0.02, 0.04) },
@@ -616,7 +621,11 @@ return function(Guns, kit)
 			turn(box(node, V(0.034, 0.028, 0.028), V(0, 0, -0.035 + i * 0.044), RED, "accent"), rotX(0.785))
 		end
 		box(node, V(0.04, 0.048, 0.022), V(0, 0, 0.188), GOLD, "accent")
-		box(node, V(0.081, 0.096, 0.018), V(0, 0, -0.082), DARK, "mod")
+		for _,k in {-1,1} do
+ turn(box(node,V(.016,.09,.019),V(k*.052,0,-.082),GOLD,"accent"),rotZ(k*.34))
+ box(node,V(.018,.014,.026),V(k*.067,-.043,-.082),RED,"accent")
+ end
+ box(node, V(0.081, 0.096, 0.018), V(0, 0, -0.082), DARK, "mod")
 		turn(box(node, V(0.084, 0.084, 0.0185), V(0, 0, -0.082), DARK, "mod"), rotZ(0.785))
 		turn(box(node, V(0.076, 0.076, 0.02), V(0, 0, -0.082), GOLD, "accent"), rotZ(0.785))
 		box(node, V(0.024, 0.05, 0.035), V(0, 0, -0.108), GOLD, "accent")
