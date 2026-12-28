@@ -91,8 +91,8 @@ end)
 -- блоки с включённым CanCollide станут стенами и полом
 local map_model = workspace:WaitForChild("Map")
 local world, map = Map(map_model)
--- в меню персонаж стоит на бульваре лицом к монументу в центре
-map.spawn = Vector3.new(0, 0.96, 24)
+local Arena = require(script.Parent.Arena)
+map.spawn = world.rooms[Arena.BLOOM].lobby
 local pads, spawn = map.pads, map.spawn
 local pad_queued: number? = nil
 

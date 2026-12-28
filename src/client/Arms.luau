@@ -110,18 +110,24 @@ return function(Guns, kit)
 
 	function Guns.burst(parent, skin: Color3)
 		local node = Node.new(parent)
-		local body = C(0.16, 0.18, 0.2)
+		local body = C(.235,.26,.215)
+		box(node,V(.096,.048,.185),V(0,.01,.062),DARK)
+		box(node,V(.061,.053,.18),V(0,.042,.314),BLACK,"mod")
+		for _,side in {-1,1} do
+			box(node,V(.012,.019,.119),V(side*.044,.044,.058),BLACK)
+			turn(box(node,V(.011,.037,.037),V(side*.046,-.016,.113),STEEL),rotX(.785))
+		end
 		receiver(node, 0.085, 0.11, 0.36, 0, 0.03, body)
 		-- ручка для переноски с целиком
-		box(node, V(0.03, 0.022, 0.22), V(0, 0.128, 0.02), body)
+		box(node, V(.046,.023,.23), V(0,.128,.02), BLACK)
 		for _, z in { -0.075, 0.115 } do
 			box(node, V(0.028, 0.065, 0.03), V(0, 0.09, z), body)
 		end
 		box(node, V(0.04, 0.024, 0.022), V(0, 0.148, 0.11), BLACK, "accent")
-		box(node, V(0.09, 0.092, 0.24), V(0, 0.004, -0.27), body, "mod")
-		for i = 0, 3 do
-			box(node, V(0.096, 0.098, 0.012), V(0, 0.004, -0.19 - i * 0.052), BLACK, "mod")
-		end
+		box(node,V(.084,.08,.252),V(0,.009,-.269),body,"mod")
+		box(node,V(.074,.022,.23),V(0,-.035,-.265),DARK,"mod")
+		box(node,V(.087,.012,.174),V(0,.019,-.27),STEEL,"mod")
+		box(node,V(.086,.082,.016),V(0,.009,-.39),DARK,"mod")
 		local barrel = box(node, V(0.03, 0.03, 0.3), V(0, 0.02, -0.53), DARK)
 		local nose = {
 			box(node, V(0.014, 0.09, 0.028), V(0, 0.075, -0.55), DARK),
@@ -130,7 +136,7 @@ return function(Guns, kit)
 		}
 		local stock = box(node, V(0.07, 0.11, 0.25), V(0, -0.018, 0.33), body, "mod")
 		local plate = box(node, V(0.075, 0.145, 0.025), V(0, -0.036, 0.465), BLACK)
-		box(node, V(0.089, 0.016, 0.2), V(0, 0.028, 0.02), CYAN, "accent")
+		box(node, V(.101,.008,.093), V(0,.023,.053), BRASS, "accent")
 		pistol_grip(node, V(0, -0.11, 0.15), BLACK)
 		local mag = group(node, V(0, -0.155, -0.065))
 		turn(box(mag, V(0.056, 0.2, 0.088), Vector3.zero, STEEL), rotX(0.12))
@@ -142,31 +148,81 @@ return function(Guns, kit)
 
 	function Guns.vector(parent, skin: Color3)
 		local node = Node.new(parent)
-		receiver(node, 0.078, 0.07, 0.46, 0.045, -0.07, STEEL)
-		vents(node, 0.087, -0.055, -0.163, 0.026, 0.04, 3)
-		box(node, V(0.045, 0.012, 0.44), V(0, 0.086, -0.07), BLACK)
-		-- скошенный низ: узнаваемый силуэт
-		turn(box(node, V(0.082, 0.14, 0.13), V(0, -0.045, -0.15), DARK, "mod"), rotX(-0.5))
-		box(node, V(0.072, 0.07, 0.2), V(0, -0.012, 0.07), DARK, "mod")
-		turn(box(node, V(0.084, 0.026, 0.14), V(0, -0.025, -0.19), PURPLE, "accent"), rotX(-0.5))
-		box(node, V(0.086, 0.016, 0.28), V(0, 0.038, -0.09), PURPLE, "accent")
-		local barrel = box(node, V(0.038, 0.038, 0.1), V(0, 0.042, -0.34), DARK)
-		local nose = { box(node, V(0.056, 0.056, 0.035), V(0, 0.042, -0.39), PURPLE, "accent") }
-		box(node, V(0.012, 0.04, 0.012), V(0, 0.11, -0.26), BLACK)
-		box(node, V(0.044, 0.03, 0.02), V(0, 0.106, 0.1), BLACK)
-		local rods = {
-			box(node, V(0.018, 0.018, 0.2), V(0, 0.058, 0.26), STEEL),
-			turn(box(node, V(0.018, 0.018, 0.22), V(0, -0.02, 0.26), STEEL), rotX(0.34)),
-			box(node, V(0.062, 0.135, 0.028), V(0, 0.005, 0.37), BLACK),
+		local sand, edge = C(.68,.57,.405), C(.47,.385,.27)
+		local graphite, iron = C(.145,.16,.18), C(.255,.275,.29)
+		local rake = -.39
+		local function panel(w,h,d,y,z,color,angle,role)
+			return turn(box(node,V(w,h,d),V(0,y,z),color,role),rotX(angle or 0))
+		end
+
+		-- Continuous dark upper, recessed charging track and low rail.
+		panel(.092,.066,.462,.045,-.07,graphite)
+		panel(.095,.018,.158,.044,-.145,BLACK)
+		panel(.098,.007,.084,.043,-.119,iron)
+		panel(.061,.012,.444,.083,-.07,BLACK)
+		for j=0,12 do
+			panel(.062,.008,.019,.092,.127-j*.032,graphite)
+		end
+		panel(.014,.028,.016,.105,-.267,BLACK)
+		panel(.048,.028,.019,.105,.119,BLACK)
+		local barrel=panel(.043,.043,.115,.042,-.35,BLACK)
+		local nose={
+			panel(.057,.057,.032,.042,-.315,iron),
+			panel(.052,.052,.074,.042,-.378,graphite),
+			panel(.038,.038,.006,.042,-.418,BLACK),
 		}
-		pistol_grip(node, V(0, -0.105, 0.14), BLACK)
-		local mag = group(node, V(0, -0.165, -0.025))
-		box(mag, V(0.044, 0.25, 0.066), Vector3.zero, C(0.17, 0.17, 0.2))
-		box(mag, V(0.052, 0.022, 0.074), V(0, -0.13, 0), PURPLE, "accent")
-		return done({ mag = mag, mag_size_block = V(0.044, 0.25, 0.066), barrel = barrel, nose = nose, stock = rods,
-			port = V(0.05, 0.045, 0.02), muzzle = V(0, 0.042, -0.42), handle_pos = V(-0.055, 0.06, -0.12),
-			left_rest = V(0, -0.11, -0.19), ext = { at = V(0, -0.18, 0), size = V(0.046, 0.1, 0.068) } },
-			node, skin, { left = { "under", 0.04, 0.042 }, right = { "trigger", 0.025, -0.04 } })
+
+		-- The lower housing and magazine share the same rake.
+		panel(.091,.058,.29,-.017,-.155,sand,0,"wood")
+		panel(.084,.079,.055,-.0275,-.011,sand,0,"wood")
+		panel(.084,.059,.049,-.102,-.135,sand,rake,"wood")
+		panel(.089,.122,.119,-.094,-.067,sand,0,"wood")
+		panel(.088,.112,.054,-.083,-.137,sand,rake,"wood")
+		panel(.088,.155,.045,-.069,.006,sand,rake,"wood")
+		panel(.09,.016,.164,-.15,-.047,edge,0,"wood")
+		panel(.092,.079,.014,-.086,-.121,edge,rake)
+		panel(.092,.049,.012,-.11,.002,graphite,rake)
+		panel(.094,.021,.044,-.012,-.163,edge)
+		for _,pos in {V(0,-.015,-.276),V(0,-.02,-.067),V(0,-.136,-.078),V(0,-.136,-.043)} do
+			turn(box(node,V(.094,.009,.009),pos,STEEL),rotX(.785))
+		end
+		local mag = group(node,V(0,-.212,-.065))
+		local insert = group(mag,Vector3.zero)
+		insert.cf=rotX(rake)
+		box(insert,V(.046,.203,.062),Vector3.zero,graphite)
+		box(insert,V(.049,.116,.012),V(0,.01,-.013),DARK)
+		box(insert,V(.053,.016,.069),V(0,-.102,0),BLACK)
+
+		-- Front grip, open trigger guard and swept rear grip.
+		panel(.071,.021,.091,-.057,-.252,DARK)
+		local fore=group(node,V(0,-.067,-.252))
+		box(fore,V(.043,.139,.046),V(0,-.066,0),graphite)
+		box(fore,V(.051,.018,.052),V(0,-.132,0),DARK)
+		panel(.057,.154,.055,-.059,.121,graphite,rake,"mod")
+		panel(.061,.107,.035,-.065,.124,DARK,rake)
+		panel(.059,.017,.058,-.133,.15,BLACK,rake)
+		panel(.024,.012,.129,-.14,.093,DARK,-.15)
+		panel(.038,.013,.112,.008,.038,DARK)
+		panel(.014,.046,.011,-.01,.044,BLACK,.28)
+
+		local stock={
+			panel(.073,.064,.036,.044,.17,DARK),
+			panel(.061,.049,.17,.047,.263,graphite,0,"mod"),
+			panel(.055,.122,.036,-.02,.332,DARK,rake),
+			panel(.047,.021,.094,-.073,.371,graphite),
+			panel(.049,.021,.081,.013,.37,graphite),
+			panel(.07,.158,.036,-.029,.412,BLACK),
+			panel(.073,.014,.014,.011,.399,iron),
+			panel(.064,.037,.009,.049,.248,DARK,rake),
+			panel(.064,.037,.009,.049,.28,DARK,rake),
+		}
+		return done({
+			mag=mag, mag_size_block=V(.046,.21,.062), magInsert=insert, fore=fore,
+			ext={at=V(0,-.148,0),size=V(.046,.083,.062)},
+			barrel=barrel,nose=nose,stock=stock,
+			port=V(.05,.045,.02),muzzle=V(0,.042,-.421),handle_pos=V(-.059,.045,-.176),
+			left_rest=V(0,-.133,-.252),right_rest=V(0,-.083,.132),
+		},node,skin,{left={"grip",.022,-.024},right={"trigger",.028,-.028}})
 	end
 
 	-- Два ствола сразу -------------------------------------------------------
@@ -177,36 +233,53 @@ return function(Guns, kit)
 		local gun = group(node, V(x, 0, 0))
 		local slide, mag
 		if uzi then
-			box(gun, V(0.062, 0.075, 0.2), V(0, 0.028, -0.02), DARK)
-			box(gun, V(0.066, 0.018, 0.16), V(0, 0.02, -0.02), PINK, "accent")
-			slide = group(gun, V(0, 0.078, -0.02))
-			box(slide, V(0.026, 0.028, 0.034), Vector3.zero, SILVER)
-			box(gun, V(0.012, 0.03, 0.012), V(0, 0.078, -0.11), BLACK)
-			box(gun, V(0.03, 0.03, 0.08), V(0, 0.03, -0.155), STEEL)
-			turn(box(gun, V(0.048, 0.11, 0.058), V(0, -0.05, 0.03), BLACK, "wood"), rotX(-0.1))
-			mag = group(gun, V(0, -0.14, 0.04))
-			box(mag, V(0.028, 0.17, 0.038), Vector3.zero, STEEL)
-			box(mag, V(0.04, 0.018, 0.05), V(0, -0.09, 0), PINK, "accent")
+			local blue, shell = C(.28,.36,.5), C(.195,.206,.266)
+			box(gun,V(.079,.091,.212),V(0,.026,-.018),shell)
+			turn(box(gun,V(.074,.042,.076),V(0,.036,.078),shell),rotX(.55))
+			box(gun,V(.085,.096,.018),V(0,.027,-.13),blue,"accent")
+			box(gun,V(.057,.014,.194),V(0,.075,-.02),DARK)
+			slide = group(gun,V(0,.078,-.02))
+			box(slide,V(.038,.03,.044),Vector3.zero,STEEL)
+			box(slide,V(.046,.008,.046),V(0,.016,0),blue)
+			for _,side in {-1,1} do
+				box(gun,V(.004,.033,.162),V(.04*side,.026,-.024),BLACK)
+				box(gun,V(.005,.023,.149),V(.041*side,.026,-.024),STEEL)
+				box(gun,V(.005,.006,.136),V(.04*side,.055,-.023),BLACK)
+				turn(box(gun,V(.01,.015,.015),V(.043*side,.054,.018),blue),rotX(.785))
+				box(gun,V(.009,.027,.02),V(.023*side,.087,.06),DARK)
+			end
+			box(gun,V(.049,.049,.03),V(0,.032,-.15),STEEL)
+			box(gun,V(.034,.034,.052),V(0,.032,-.174),blue)
+			box(gun,V(.021,.021,.005),V(0,.032,-.2),BLACK)
+			box(gun,V(.012,.026,.015),V(0,.088,-.109),BLACK)
+			turn(box(gun,V(.053,.108,.063),V(0,-.05,.03),BLACK,"wood"),rotX(-.1))
+			mag = group(gun,V(0,-.14,.04))
+			box(mag,V(.036,.17,.047),Vector3.zero,STEEL)
+			box(mag,V(.039,.112,.009),V(0,-.025,0),DARK)
+			box(mag,V(.049,.018,.058),V(0,-.09,0),blue,"accent")
 		else
-			box(gun, V(0.048, 0.04, 0.17), V(0, 0.01, -0.035), DARK)
-			slide = group(gun, V(0, 0.05, -0.035))
-			box(slide, V(0.056, 0.048, 0.23), Vector3.zero, SILVER)
-			box(slide, V(0.06, 0.012, 0.18), V(0, -0.004, -0.01), GOLD, "accent")
-			box(slide, V(0.01, 0.018, 0.014), V(0, 0.033, -0.1), BLACK)
-			box(slide, V(0.034, 0.018, 0.016), V(0, 0.033, 0.095), BLACK)
-			box(gun, V(0.022, 0.022, 0.018), V(0, 0.052, -0.158), BLACK)
-			turn(box(gun, V(0.048, 0.115, 0.062), V(0, -0.052, 0.035), BLACK, "wood"), rotX(-0.25))
-			mag = group(gun, V(0, -0.11, 0.05))
-			turn(box(mag, V(0.03, 0.07, 0.04), V(0, 0.01, 0), STEEL), rotX(-0.25))
-			box(mag, V(0.052, 0.02, 0.068), V(0, -0.025, 0.008), GOLD, "accent")
+			box(gun,V(.054,.039,.19),V(0,.009,-.035),BLACK)
+			box(gun,V(.046,.019,.082),V(0,-.014,-.094),STEEL)
+			slide = group(gun,V(0,.05,-.035))
+			box(slide,V(.062,.042,.234),Vector3.zero,STEEL)
+			box(slide,V(.043,.014,.225),V(0,.024,0),SILVER)
+			for _,side in {-1,1} do
+				turn(box(slide,V(.014,.014,.226),V(.022*side,.021,0),SILVER),rotZ(.785))
+				box(slide,V(.012,.018,.02),V(.018*side,.037,.096),BLACK)
+			end
+			vents(slide,.065,.003,.042,.017,.031,4)
+			vents(slide,.065,.003,-.094,.018,.022,3)
+			box(slide,V(.011,.013,.012),V(0,.036,-.104),GOLD,"accent")
+			box(gun,V(.039,.039,.025),V(0,.052,-.157),GOLD,"accent")
+			box(gun,V(.027,.027,.004),V(0,.052,-.171),BLACK)
+			turn(box(gun,V(.051,.122,.063),V(0,-.052,.035),DARK,"wood"),rotX(-.25))
+			mag = group(gun,V(0,-.11,.05))
+			turn(box(mag,V(.034,.074,.044),V(0,.01,0),STEEL),rotX(-.25))
+			box(mag,V(.057,.022,.069),V(0,-.025,.008),GOLD,"accent")
 		end
-		box(gun, V(0.014, 0.012, 0.064), V(0, -0.036, -0.032), DARK)
-		box(gun, V(0.01, 0.026, 0.01), V(0, -0.022, -0.02), GOLD, "accent")
-		if uzi then
-			vents(gun, 0.069, 0.045, -0.1, 0.022, 0.029, 4)
-		else
-			vents(slide, 0.063, 0.003, 0.051, 0.017, 0.034, 4)
-		end
+		box(gun,V(.019,.011,.072),V(0,-.047,-.034),BLACK)
+		turn(box(gun,V(.019,.04,.01),V(0,-.03,-.069),BLACK),rotX(.18))
+		turn(box(gun,V(.012,.024,.009),V(0,-.026,-.022),STEEL),rotX(.32))
 		local hand = Guns.hand(gun, V(0, -0.062, 0.042), skin, "trigger", 0.023, -0.042)
 		return gun, slide, mag, hand
 	end
@@ -297,9 +370,15 @@ return function(Guns, kit)
 		pistol_grip(node, V(0, -0.118, 0.155), BLACK)
 		-- барабан
 		local mag = group(node, V(0, -0.145, -0.055))
-		box(mag, V(0.092, 0.15, 0.11), Vector3.zero, STEEL)
-		turn(box(mag, V(0.09, 0.12, 0.12), Vector3.zero, STEEL), rotX(0.785))
-		box(mag, V(0.1, 0.05, 0.05), Vector3.zero, RED, "accent")
+		for i=0,3 do
+			turn(box(mag,V(.109,.181,.076),Vector3.zero,BLACK),rotX(i*math.pi/4))
+			turn(box(mag,V(.118,.142,.06),Vector3.zero,STEEL),rotX(i*math.pi/4))
+		end
+		turn(box(mag,V(.129,.058,.058),Vector3.zero,DARK),rotX(.785))
+		box(mag,V(.132,.031,.031),Vector3.zero,RED,"accent")
+		box(node,V(.079,.04,.18),V(0,-.031,-.289),BLACK,"mod")
+		box(node,V(.046,.046,.15),V(0,-.033,-.44),STEEL)
+		box(node,V(.087,.043,.135),V(0,.054,.322),DARK,"mod")
 		box(mag, V(0.06, 0.05, 0.075), V(0, 0.085, 0), body)
 		return done({ mag = mag, mag_size_block = V(0.095, 0.17, 0.15), barrel = barrel, nose = nose, stock = { stock, plate },
 			port = V(0.065, 0.04, 0.0), muzzle = V(0, 0.028, -0.55), handle_pos = V(-0.066, 0.05, 0.0),
@@ -697,7 +776,7 @@ return function(Guns, kit)
 			stock = { 0.26, 0.5, 0.0, -0.085 } },
 		burst = { top = V(0, 0.14, 0.02), tip = V(0, 0.02, -0.728), grip = V(0, -0.042, -0.27), hand = V(0, -0.09, -0.27),
 			stock = { 0.22, 0.47, 0.02, -0.08 } },
-		vector = { top = V(0, 0.092, -0.02), tip = V(0, 0.042, -0.41), grip = V(0, -0.1, -0.23), hand = V(0, -0.14, -0.23) },
+		vector = { top = V(0, 0.092, -0.02), tip = V(0,.042,-.421), grip = V(0,-.12,-.252), hand = V(0,-.14,-.252), stock = {.16,.412,.044,-.066} },
 		autoshotgun = { top = V(0, 0.143, -0.02), tip = V(0, 0.028, -0.54), laser = V(-0.068, 0.0, -0.22),
 			stock = { 0.23, 0.44, 0.02, -0.07 } },
 		doublebarrel = { tip = V(0, 0.022, -0.578) },

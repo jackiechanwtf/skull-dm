@@ -141,27 +141,40 @@ end
 function Utility:blinkReady()
  return self.state=="target" and Utility.equipped()=="blink"
 end
+function Utility:trackingOrb()
+	return self.flightOrb ~= nil and not self.flightOrb.done
+end
+
 function Utility:previewPath()
- local now=os.clock()
- if self.path and now<self.pathUntil then return self.path end
- self.pathUntil=now+.065
- local look=self.player.weapon:camera_cframe().LookVector
- local g={pos=self.player.body.pos+V(0,.35,0),vel=look*12+V(0,2.4,0),bounces=0}
- local path={}
- for i=1,300 do
-  local prev=g.bounces
-  local n=Arena.advance(self.player.world,g)
-  if i%4==0 or g.bounces~=prev then
-   local p={pos=g.pos,bounce=g.bounces~=prev}
-   table.insert(path,p)
-   if n then
-    p.last=true p.safe=Arena.landing(self.player.world,g.pos,n)~=nil
-    break
-   end
-  end
- end
- self.path=path
- return path
+	local orb = if self:trackingOrb() then self.flightOrb else nil
+	local look = self.player.weapon:camera_cframe().LookVector
+	local body, world = self.player.body, self.player.world
+	local now = os.clock()
+	if self.path and now < self.pathUntil and self.pathSource == orb and
+		((orb and self.pathBounce==orb.bounces) or (not orb and self.pathLook:Dot(look)>.99999 and (self.pathOrigin-body.pos).Magnitude<.03)) then
+		if orb then self.path[1].pos=orb.pos end
+		return self.path
+	end
+	self.pathUntil = now + .025
+	self.pathLook, self.pathOrigin = look, body.pos
+	self.pathSource, self.pathBounce = orb, orb and orb.bounces
+	local g = if orb then {pos=orb.pos,vel=orb.vel,bounces=orb.bounces,start=orb.start,first=orb.first}
+		else {pos=Arena.throwOrigin(world,body.pos,look),vel=look*12+V(0,2.4,0),bounces=0}
+	local path = {{pos=g.pos}}
+	local steps = math.max(1,math.ceil((8-(orb and orb.time or 0))*60))
+	for i=1,steps do
+		local previous = g.bounces
+		local normal = Arena.advance(world,g)
+		if normal or i==steps then
+			local dest,ground,up = Arena.resolve(world,g,normal,body.pos)
+			table.insert(path,{pos=g.pos,last=true,dest=dest,ground=ground,up=up,safe=dest~=nil})
+			break
+		elseif i%3==0 or g.bounces~=previous then
+			table.insert(path,{pos=g.pos,bounce=g.bounces~=previous})
+		end
+	end
+	self.path = path
+	return path
 end
 function Utility:targeting(): boolean
 	return self.state == "target"
@@ -340,7 +353,7 @@ function Utility:cancel()
 		self.on_rope(nil)
 	end
 	self.state = ""
- self.path=nil self.waitRelease=false self.thrown=0
+ self.flightOrb=nil self.pathSource=nil self.path=nil self.waitRelease=false self.thrown=0
 	self.boost, self.lower, self.tail, self.flashed = 0, 0, 0, 0
 	self.inject = nil
 	if self.syringe then
@@ -478,6 +491,7 @@ end
 
 -- Трос от левой руки. root: где стоит персонаж в этом кадре
 function Utility:draw(root: CFrame, folder: Instance)
+ self.previewHand=nil
  local hand=self.player.model.blinkHand
  if self:blinkReady() and hand then
   if not self.heldBlink then
@@ -487,6 +501,7 @@ function Utility:draw(root: CFrame, folder: Instance)
    self.heldBlink={body,band,pin}
   end
   local cf=self.player.model.upper:world(root)*CFrame.new(hand+V(0,.045,-.061))*CFrame.Angles(-.24,0,.17)
+  self.previewHand=cf.Position
   for i,obj in self.heldBlink do obj.Transparency=0 obj.CFrame=Mathx.studs(cf*CFrame.new(0,if i==3 then .1 else 0,0)) end
  elseif self.heldBlink then
   for _,obj in self.heldBlink do obj.Transparency=1 end

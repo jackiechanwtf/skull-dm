@@ -3,7 +3,7 @@ local Rules = {
 	BOTS = false, -- боты в красном на карте; true вернёт их
 
 	MAX_HP = 100,
-	MAX_SHIELD = 50,
+	MAX_SHIELD = 100,
 	SAFE_TIME = 2.0, -- неуязвимость после появления
 	RESPAWN_TIME = 3.0,
 	BOT_RESPAWN = 6.0,
