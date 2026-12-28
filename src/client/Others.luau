@@ -864,11 +864,14 @@ function Others:update_actor(actor, delta: number, time: number)
 	actor.stim_left = max((actor.stim_left or 0) - delta, 0)
 	actor.tail = if actor.rope_to then 0.55 else max((actor.tail or 0) - delta, 0)
 	local trail = if actor.stim_left > 0 then "purple" elseif actor.tail > 0 then "blue" else nil
+	if trail and (pos - self.player.body.pos).Magnitude > 55 then
+		trail = nil
+	end
 	if trail and not actor.ghosts then
 		actor.ghosts = Ghosts.new(self.folder)
 	end
 	if actor.ghosts then
-		actor.ghosts:update(delta, trail, model.root, actor.root)
+		actor.ghosts:update(delta, trail, model, actor.root.Position)
 	end
 end
 

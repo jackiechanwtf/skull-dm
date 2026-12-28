@@ -102,14 +102,14 @@ function Stickman.new(colors)
 	local waist = Node.new(upper)
 	self.waist = waist
 	waist.scale = WIDE
-	box(waist, V(0.31, 0.19, 0.2), V(0, 0.175, 0), jacket)
+	local abdomen = box(waist, V(0.31, 0.19, 0.2), V(0, 0.175, 0), jacket)
 	for _, y in { 0.13, 0.21 } do
 		suit(box(waist, V(0.022, 0.022, 0.012), V(0, y, -0.103), BLACK))
 	end
 
 	local chest = Node.new(upper)
 	self.chest = chest
-	box(chest, V(0.37, 0.25, 0.22), V(0, 0.375, 0), jacket)
+	local torso = box(chest, V(0.37, 0.25, 0.22), V(0, 0.375, 0), jacket)
 	suit(box(chest, V(0.11, 0.17, 0.012), V(0, 0.415, -0.112), SHIRT))
 	suit(box(chest, V(0.042, 0.19, 0.012), V(0, 0.39, -0.12), TIE))
 	suit(box(chest, V(0.058, 0.04, 0.016), V(0, 0.478, -0.122), TIE))
@@ -125,7 +125,7 @@ function Stickman.new(colors)
 	head.cf = CFrame.new(0, 0.525, 0)
 	head.scale = HEAD_WIDE
 	box(head, V(0.11, 0.07, 0.11), V(0, -0.005, 0), skin)
-	box(head, V(0.24, 0.24, 0.235), V(0, 0.12, 0), skin)
+	local skull = box(head, V(0.24, 0.24, 0.235), V(0, 0.12, 0), skin)
 	table.insert(self.hair_top, box(head, V(0.265, 0.07, 0.26), V(0, 0.265, 0.005), HAIR))
 	local quiff = box(head, V(0.235, 0.055, 0.17), V(0, 0.315, -0.035), HAIR)
 	quiff.cf = quiff.cf * rotX(0.2)
@@ -151,6 +151,14 @@ function Stickman.new(colors)
 			box(root, V(0.195, 0.115, 0.31), Vector3.zero, SHOE),
 			box(root, V(0.202, 0.035, 0.32), Vector3.zero, BLACK),
 		}
+	end
+	-- Силуэт шлейфа не зависит от числа деталей скина и оружия.
+	self.trailNodes = { skull, torso, abdomen, self.hips[1] }
+	for i = 1, 2 do
+		for j = 1, 2 do
+			table.insert(self.trailNodes, self.arms[i][j])
+			table.insert(self.trailNodes, self.legs[i][j])
+		end
 	end
 	-- по исходному цвету блока запоминаем, что это за часть одежды
 	local parts = { skin = skin, jacket = jacket, sleeve = sleeve, pants = pants, shirt = SHIRT, tie = TIE, shoe = SHOE, hair = HAIR, mouth = mouth }

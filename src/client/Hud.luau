@@ -193,6 +193,35 @@ local function reticle(c, gap: number, color: Color3)
 	end
 end
 
+-- Знак над прицелом означает укрытие, ромб на поверхности — точку удара.
+-- Оставляем центр чистым, чтобы не путать предупреждение с подтверждением попадания.
+local function obstruction(c, camera, point, staminaY)
+	local red = Theme.Critical
+	local p = camera:WorldToViewportPoint(point * S)
+	local x = (p.X - camera.ViewportSize.X / 2) / c.k
+	local y = (p.Y - camera.ViewportSize.Y / 2) / c.k
+	local mark = -max(38, staminaY - 5)
+	c:circle(0, mark, 11, Theme.Navy, 0.9)
+	c:circle(0, mark, 9, red)
+	c:circle(0, mark, 6, Theme.Navy)
+	c:line(-5, mark + 5, 5, mark - 5, red, 1, 3)
+	if p.Z <= 0 or math.abs(x) > c.w / 2 - 12 or math.abs(y) > c.h / 2 - 12 then return end
+	if x * x + y * y < 24^2 or x * x + (y - mark)^2 < 22^2 then return end
+	if math.abs(x) < 103 and math.abs(y - staminaY) < 24 then return end
+	-- Сначала замыкаем весь контур, затем рисуем цвет поверх него.
+	for pass = 1, 2 do
+		local ink = if pass == 1 then Theme.Navy else red
+		local width = if pass == 1 then 5 else 2.5
+		local extra = width * 0.35
+		for side = -1, 1, 2 do
+			for edge = -1, 1, 2 do
+				c:line(x + side * (8 + extra), y - edge * extra,
+					x - side * extra, y + edge * (8 + extra), ink, 1, width)
+			end
+		end
+	end
+end
+
 -- Прицел стоит намертво в центре экрана: не прыгает от стрельбы. От бедра расходится ровно
 -- настолько, насколько могут разлететься пули
 function Hud:crosshair(g, camera: Camera, delta: number)
@@ -212,8 +241,8 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 		return
 	end
 	local info = weapon.aim_info
-	local blocked = info ~= nil and info.blocked
-	local red = Theme.Hot
+	local blocked = info ~= nil and info.blocked and weapon.item.kind ~= "katana"
+	local red = if blocked then Theme.Critical else Theme.Hot
 	local color = if blocked then red else Config.crosshair
 	if weapon.item.kind == "potion" then
 		c:circle(0, 0, 3, Config.crosshair)
@@ -225,7 +254,7 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 	-- метка прицела появляется, когда ствол уже вскинут
 	local optic = if (first or weapon.ads > 0.8) and spec then spec.sight else nil
 	if not player.sprinting then
-		if first and not shotgun and not blocked then
+		if first and not shotgun then
 			-- от первого лица целятся самим оружием: тут только метка
 			if optic == "reddot" then
 				c:circle(0, 0, 2.4, red, 0.25)
@@ -234,9 +263,10 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 				c:circle(0, 0, 2.6, BLACK, 0.8)
 				c:circle(0, 0, 1.6, color)
 			end
-		elseif optic and not shotgun and not blocked then
+		elseif optic and not shotgun then
 			-- в прицеле от третьего лица вместо перекрестия метка самого прицела
 			if optic == "scope" then
+				self.staminaY = 66
 				c:arc(0, 0, 46, 0, TAU, 48, BLACK, 0.85, 7)
 				c:rect(-44, -1, 30, 2, BLACK)
 				c:rect(14, -1, 30, 2, BLACK)
@@ -247,12 +277,14 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 				c:circle(0, 0, 1.7, red)
 			end
 		elseif Config.values.cross_dynamic == false then
+			self.staminaY = max(48, Config.values.cross_gap + Config.values.cross_size + 18)
 			reticle(c, Config.values.cross_gap, color)
 		elseif shotgun then
 			-- круг показывает, куда разлетится дробь; меняется плавно
 			local radius = tan(weapon:pellet_angle()) / tan(rad(camera.FieldOfView * 0.5)) * g.h * 0.5
 			radius = max(radius, 10)
 			self.ring = if self.ring == 0 then radius else self.ring + (radius - self.ring) * (1 - math.exp(-10 * delta))
+			self.staminaY = max(48, min(self.ring + 16, 86))
 			for i = 0, 3 do
 				local from = i * PI / 2 + 0.35
 				c:arc(0, 0, self.ring, from, from + PI / 2 - 0.7, 16, color, 1, 2)
@@ -260,22 +292,12 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 			c:circle(0, 0, 2, color)
 		else
 			local spread = tan(rad(weapon:hip_angle())) / tan(rad(camera.FieldOfView * 0.5)) * g.h * 0.5
-			local want = if blocked then 12 else Config.values.cross_gap * Mathx.lerp(1, 0.6, weapon.ads_k) + spread
+			local want = Config.values.cross_gap * Mathx.lerp(1, 0.6, weapon.ads_k) + spread
 			self.gap = if self.gap then self.gap + (want - self.gap) * (1 - math.exp(-20 * delta)) else want
+			self.staminaY = math.clamp(self.gap + Config.values.cross_size + 18, 48, 86)
 			reticle(c, floor(self.gap + 0.5), color)
 		end
-		if blocked then
-			local ox, oy = 7.07, -7.07
-			c:arc(0, 0, 10, 0, TAU, 24, red, 1, 3)
-			c:line(-ox, -oy, ox, oy, red, 1, 3)
-			local ix, iy, front = project(g, camera, info.point)
-			if front then
-				for _, d in { { 7, 7 }, { 7, -7 } } do
-					g:line(ix - d[1], iy - d[2], ix + d[1], iy + d[2], BLACK, 1, 6)
-					g:line(ix - d[1], iy - d[2], ix + d[1], iy + d[2], red, 1, 3)
-				end
-			end
-		end
+		if blocked then obstruction(c, camera, info.point, self.staminaY) end
 	end
 	if weapon.reload_left > 0 then
 		c:arc(0, 0, 22, -PI / 2, -PI / 2 + TAU * weapon.reload_t, 48, WHITE, 0.85, 3)
@@ -317,9 +339,9 @@ function Hud:potion_status(g)
 		local done = 1 - weapon.drink_left / Weapon.DRINK_TIME
 		g:arc(x, y, 26, 0, TAU, 36, BLACK, 0.45, 6)
 		g:arc(x, y, 26, -PI / 2, -PI / 2 + TAU * done, 36, C(0.3, 0.75, 1.0), 1, 4)
-		centered(g, "Drinking shield", y + 58, 16, C(0.75, 0.92, 1.0))
+		centered(g, "Drinking shield", self.feedbackY, 16, C(0.75, 0.92, 1.0))
 	elseif weapon.full_hint > 0 and weapon.item.kind == "potion" and player.shield >= player:max_shield() then
-		centered(g, "Shield is already full", y + 44, 17, WHITE, min(weapon.full_hint * 2, 1))
+		centered(g, "Shield is already full", self.feedbackY, 17, WHITE, min(weapon.full_hint * 2, 1))
 	end
 end
 
@@ -329,7 +351,7 @@ function Hud:rewards(g)
 	local held = self.weapon.item
 	if held and held.kind == "minigun" then
 		local k = math.clamp(player.guard / Rules.GUARD_HP, 0, 1)
-		local gy, w = g.h * 0.5 + 64, 120
+		local gy, w = self.feedbackY + (if player.utility.deny > 0 or player.utility:busy() then 9 else -13), 120
 		g:rect((g.w - w) / 2, gy, w, 6, C(0.05, 0.06, 0.08), 0.7)
 		g:rect((g.w - w) / 2, gy, w * k, 6, C(0.3, 0.85, 1.0), if self.weapon:guarding() then 1 else 0.55)
 		centered(g, if player.guard <= 0 then "SHIELD BROKEN" else `SHIELD {math.ceil(player.guard)}`, gy + 20, 12,
@@ -343,8 +365,8 @@ function Hud:rewards(g)
 		note, alpha = if player.kill_partly then "Partly restored" else "Health restored", player.kill_flash
 	end
 	if note then
-		local x, a = self.vitalX + 108, min(alpha * 3, 1)
-		local y = self.vitalY + (if self:fingers() then VITAL_H + 16 else -36)
+		local x, a = self.vitalX + (VITAL_W - 128) / 2, min(alpha * 3, 1)
+		local y = self.vitalY + (if self:fingers() then VITAL_H + 7 else -26)
 		g:rect(x, y, 128, 19, Theme.Navy, 0.64 * a, "round")
 		g:text(x, y + 14, note, 13, Theme.Highlight, a, "center", 128, 0, Theme.Bold, true)
 	end
@@ -495,32 +517,44 @@ function Hud:health(g)
 	local shield = Theme.Shield:Lerp(WHITE, 0.35 * math.clamp(player.shield_glow, 0, 1))
 	meter(g, x, y + 5, true, player.shield, player:max_shield(), shield)
 	meter(g, x, y + 44, false, player.hp, player:max_hp(), if player.hp <= LOW_HP then Theme.Critical else Theme.Health)
-	self:stamina(g)
 end
 
-function Hud:stamina(g)
+-- Один сегмент — один расход стамины. Восстановление читается по заполнению.
+function Hud:stamina(c)
 	local player = self.weapon.player
-	local parts, denied = player:max_stamina(), min(player.stamina_denied * 4, 1)
-	local touch = self:fingers()
-	local x = self.vitalX
-	local y = self.vitalY + (if touch then VITAL_H + 5 else -11)
-	if player.stamina < parts or denied > 0 then
-		local width = (VITAL_W - 4 * (parts - 1)) / parts
-		for i = 1, parts do
-			local fill = math.clamp(player.stamina - (i - 1), 0, 1)
-			local at = x + (i - 1) * (width + 4)
-			g:rect(at, y, width, 5, Theme.Navy:Lerp(Theme.Hot, denied), 0.75, "round")
-			if fill > 0 then
-				g:rect(at, y, width * fill, 5, Theme.Text, 0.9, "round")
-			end
+	local count = player:max_stamina()
+	local denied = math.clamp(player.stamina_denied * 4, 0, 1)
+	local wait = if player.sliding then 0 else player:slide_wait()
+	local k = if self:fingers() then 1.22 else 1
+	local y = self.staminaY
+	local step = min(19, 110 / count) * k
+	local left = -(step * count - 3 * k) / 2
+	local idle = player.stamina >= count and wait == 0 and not player.sliding
+	local alpha = if idle then 0.53 else 1
+	local back = Theme.Navy:Lerp(Theme.Critical, denied)
+	for i = 1, count do
+		local x = left + (i - 1) * step
+		local fill = math.clamp(player.stamina - (i - 1), 0, 1)
+		c:rect(x, y - 4 * k, step - 3 * k, 8 * k, back, alpha * 0.88, "round")
+		if fill > 0 then
+			local tint = if fill >= 0.999 then Theme.Text else Theme.Highlight
+			c:rect(x + k, y - 2.5 * k, (step - 5 * k) * fill, 5 * k, tint, alpha, "round")
 		end
 	end
-	local wait = player:slide_wait()
-	if wait > 0 and not player.sliding then
-		local slideY = y + (if touch then 11 else -25)
-		g:rect(x, slideY, 100, 19, Theme.Navy, 0.64, "round")
-		g:text(x + 9, slideY + 14, "Slide", 12, WHITE, 1, "left", 35)
-		g:rect(x + 46, slideY + 8, 44 * math.clamp(1 - wait, 0, 1), 4, Theme.Highlight, 1, "round")
+
+	-- Силуэт подката. Красный только между концом подката и готовностью.
+	local x = -left + 17 * k
+	local tint = if wait > 0 then Theme.Critical elseif player.sliding then Theme.Shield else Theme.Muted
+	local a = if wait > 0 or player.sliding then 1 else 0.58
+	c:circle(x, y, 13 * k, Theme.Navy, 0.86 * a)
+	c:circle(x - 6 * k, y - 5 * k, 2.6 * k, tint, a)
+	c:line(x - 5 * k, y - 2 * k, x, y + 3 * k, tint, a, 3.5 * k)
+	c:line(x - k, y + 3 * k, x + 8 * k, y + 2 * k, tint, a, 2 * k)
+	c:line(x, y + 3 * k, x + 5 * k, y - 2 * k, tint, a, 2.5 * k)
+	c:line(x + 5 * k, y - 2 * k, x + 8 * k, y + 3 * k, tint, a, 2.5 * k)
+	c:rect(x - 8 * k, y + 5 * k, 16 * k, 2 * k, tint, a, "round")
+	if wait > 0 then
+		c:arc(x, y, 12 * k, -PI / 2, TAU * wait - PI / 2, 20, tint, 1, 2 * k)
 	end
 end
 
@@ -598,7 +632,7 @@ function Hud:utility(g)
 	end
 	if utility.deny > 0 then
 		local word = if utility.cooldown > 0 then "NOT READY" else "NOTHING TO HOOK"
-		centered(g, word, g.h / 2 + 62, 14, C(1.0, 0.45, 0.38), min(utility.deny * 3, 1))
+		centered(g, word, self.feedbackY, 14, C(1.0, 0.45, 0.38), min(utility.deny * 3, 1))
 	elseif utility.state == "target" and not touch then
 		g:text(x - 10, y + 26, "LMB  Launch", 14, WHITE, 1, "right", 115, 2)
 	end
@@ -721,7 +755,7 @@ function Hud:killfeed(g, delta: number, top: number, sideWidth: number, hidden: 
 	end
 	if hidden then return end
 	local touch = self:fingers()
-	local y = if touch then self.vitalY + VITAL_H + 42 else top + 14
+	local y = if touch then self.vitalY + VITAL_H + 32 else top + 14
 	local bottom = if touch then g.h - 366 else g.h
 	local rows = max(0, floor((bottom - y) / 36))
 	for i, line in self.kills do
@@ -1048,10 +1082,13 @@ function Hud:draw(delta: number, camera: Camera)
 		if not (touch and board) then self:health(g) end
 		self:inventory(g)
 	else
+		self.staminaY = 48
 		self:crosshair(g, camera, delta)
+		self.feedbackY = g.h / 2 + self.staminaY * self.cross.k / g.k + 36
+		if not board and not self.covered then self:stamina(self.cross) end
 		if player.utility.state ~= "target" and not player.utility:holding() and player.utility:busy() and Input.fire() then
 			centered(g, "NO SHOOTING WHILE STIMMED",
-				g.h / 2 + 62, 14, C(1.0, 0.45, 0.38))
+				self.feedbackY, 14, C(1.0, 0.45, 0.38))
 		end
 		self:potion_status(g)
 		if not board then

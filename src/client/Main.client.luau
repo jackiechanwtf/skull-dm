@@ -368,7 +368,7 @@ local function frame(delta: number)
 	weapon:view_model(view, CFrame.new(pos) * turn)
 	local body = CFrame.new(pos) * turn
 	player.model.root:render(body, me_folder)
-	ghosts:update(delta, player.utility:trail(), player.model.root, body, camera.CFrame.Position / Mathx.S)
+	ghosts:update(delta, if player.dead then nil else player.utility:trail(), player.model, pos, view.Position)
 	player.utility:draw(CFrame.new(pos) * turn, me_folder)
 	camera.CFrame = Mathx.studs(view)
 	camera.Focus = camera.CFrame
