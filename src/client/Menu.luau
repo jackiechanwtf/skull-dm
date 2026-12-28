@@ -1,4 +1,4 @@
--- Хаб с кнопкой DEPLOY, меню матча на M, настройки и гардероб.
+-- Хаб с кнопкой Play, меню матча на M, настройки и гардероб.
 -- Мир общий, поэтому меню матча его не останавливает
 local TweenService = game:GetService("TweenService")
 local UIS = game:GetService("UserInputService")
@@ -129,7 +129,7 @@ function Menu.new(ctx)
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	})
 	pcall(function()
-		screen.ScreenInsets = Enum.ScreenInsets.None
+		screen.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	end)
 	screen.Parent = ctx.gui
 	self.root = frame(screen, 0, 0, 1152, 648)
@@ -208,6 +208,9 @@ function Menu:resize(viewport: Vector2)
 	end
 end
 
+-- Центрированные окна используют свободное место над заголовком под системную панель.
+local PAGE_HEIGHT = { pause = 478, settings = 560, utility = 540, quests = 450, rewards = 504, top = 540, cases = 592 }
+
 -- Заново строит открытый экран (после смены размера окна или настройки)
 function Menu:rebuild()
 	local name = self.visible_screen
@@ -232,8 +235,8 @@ function Menu:rebuild()
 	local top = 0
 	if name ~= "main" then
 		local inset = GuiService:GetGuiInset()
-		local space = if name == "shop" then 24 else max(0, (self.h - 648) / 2)
-		top = max(0, math.ceil(inset.Y / self.k) + 4 - space)
+		local space = if name == "shop" then 24 else max(0, (self.h - (PAGE_HEIGHT[name] or 648)) / 2)
+		top = max(0, math.ceil(inset.Y / self.k) + 4 - space) / (1 - space / self.h)
 		if top > 0 then
 			make("UIScale", screen, { Scale = 1 - top / self.h })
 		end
@@ -694,9 +697,9 @@ local FADE = TweenInfo.new(0.13, Enum.EasingStyle.Quad, Enum.EasingDirection.Out
 
 function Menu:button(parent, x, y, w, h, text: string, action, size: number?, align: string?, on: boolean?, style: string?)
 	local tab, deploy = style == "tab", style == "deploy"
-	local base = if deploy then Theme.Gold elseif tab or style == "soft" then WHITE
-		elseif on then C(0.23, 0.4, 0.41) else Theme.Raised
-	local alpha = if tab then 1 elseif style == "soft" then 0.91 elseif deploy then 0.04 else 0.16
+	local base = if deploy then Theme.Accent elseif tab or style == "soft" then WHITE
+		elseif on then Theme.Panel:Lerp(Theme.Accent, 0.22) else Theme.Raised
+	local alpha = if tab then 1 elseif style == "soft" then 0.88 elseif deploy then 0.04 else 0.16
 	local button = make("TextButton", parent, {
 		Name = if text ~= "" then text else "Card", Text = "",
 		Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BorderSizePixel = 0,
@@ -704,14 +707,17 @@ function Menu:button(parent, x, y, w, h, text: string, action, size: number?, al
 	})
 	corner(button, if tab or deploy or style == "switch" then h / 2 else min(12, h / 3))
 	if deploy then
-		make("UIGradient", button, { Color = ColorSequence.new(WHITE, C(1, 0.88, 0.75)), Rotation = 76 })
+		make("UIGradient", button, { Color = ColorSequence.new(WHITE, C(1, 0.91, 0.74)), Rotation = 90 })
+	elseif on and style ~= "switch" then
+		make("UIStroke", button, { ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			Color = Theme.Accent, Thickness = 1.5, Transparency = 0.25 })
 	end
 	local pad = if align == "left" then 16 else 0
-	local words = label(button, text, size or 16, if deploy then Theme.Navy else Theme.Text,
+	local words = label(button, text, size or 16, if deploy then Theme.Navy elseif on then Theme.Highlight else Theme.Text,
 		pad, 0, w - pad, h, align or "center")
-	words.FontFace = if deploy then Theme.Display elseif tab then Theme.Body else Theme.Bold
+	words.FontFace = if deploy then Theme.Display else Theme.Bold
 	local function hover(active)
-		local hoverColor = if deploy then C(1, 0.94, 0.77) else base:Lerp(WHITE, 0.09)
+		local hoverColor = if deploy then Theme.Highlight else base:Lerp(WHITE, 0.09)
 		TweenService:Create(button, FADE, {
 			BackgroundColor3 = if active then hoverColor else base,
 			BackgroundTransparency = if active then (if tab or style == "soft" then 0.82 else 0) else alpha,
@@ -765,6 +771,23 @@ function Menu:balance(parent, x: number, y: number, w: number)
 		if narrow then "left" else "right")
 end
 
+local TOUCH_HELP = {
+	{ "Move", "left thumb" },
+	{ "Sprint", "push the stick to the edge" },
+	{ "Look", "drag the right side" },
+	{ "Fire", "round button, drag to aim" },
+	{ "Aim", "tap once, tap to stop" },
+	{ "Jump, again in the air", "arrows" },
+	{ "Slide", "SLIDE while sprinting" },
+	{ "Wall ride", "jump along a wall" },
+	{ "Reload", "circle arrow" },
+	{ "Weapons", "tap the slot" },
+	{ "Restore shield", "slot 4, then tap fire" },
+	{ "Gadget", "tap its slot" },
+	{ "Skull perk", "tap the card" },
+	{ "Scores", "SCORE button" },
+}
+
 function Menu:build_pause(screen)
 	local panel = self:window(screen, 820, 478, 0.23)
 	title(panel, "Match menu", 34, 30, 22, 270, 46)
@@ -776,6 +799,9 @@ function Menu:build_pause(screen)
 	for i, row in rows do
 		self:button(panel, 30, 88 + (i - 1) * 56, 270, if row[3] then 50 else 44, row[1], row[2], if row[3] then 24 else 20, "left", row[3])
 	end
+	label(panel, "HEALTH & SHIELD", 16, ACCENT, 30, 278, 270, 24)
+	label(panel, "Shield absorbs damage first", 16, Theme.Shield, 30, 312, 270, 24)
+	label(panel, "At 0 HP you respawn", 16, Theme.Health, 30, 342, 270, 24)
 	label(panel, "The match goes on while this is open", 13, MUTED, 30, 430, 280, 22)
 	label(panel, "CONTROLS", 16, ACCENT, 344, 26, 300, 24)
 	local key = Config.key_name
@@ -799,21 +825,7 @@ function Menu:build_pause(screen)
 	}
 	-- на телефоне клавиш нет: рассказываем про пальцы
 	if Input.touch then
-		lines = {
-			{ "Move", "left thumb" },
-			{ "Sprint", "push the stick to the edge" },
-			{ "Look", "drag the right side" },
-			{ "Fire", "round button, drag to aim" },
-			{ "Aim", "tap once, tap to stop" },
-			{ "Jump, again in the air", "arrows" },
-			{ "Slide", "SLIDE while sprinting" },
-			{ "Wall ride", "jump along a wall" },
-			{ "Reload", "circle arrow" },
-			{ "Weapons", "tap the slot" },
-			{ "Gadget", "tap its slot" },
-			{ "Skull perk", "tap the card" },
-			{ "Scores", "SCORE button" },
-		}
+		lines = TOUCH_HELP
 	end
 	local step = math.min(29, math.floor(408 / #lines))
 	for i, line in lines do
@@ -896,21 +908,21 @@ function Menu:slider_row(panel, y: number, text: string, key: string, low: numbe
 	local x = 30 + label_width + 12
 	local w = width - label_width - 12 - 82
 	local hit = make("TextButton", panel, {
-		Position = UDim2.fromOffset(x, y + 3), Size = UDim2.fromOffset(w, 24), Text = "",
+		Position = UDim2.fromOffset(x, y - 2), Size = UDim2.fromOffset(w, 34), Text = "",
 		BackgroundTransparency = 1, AutoButtonColor = false, Selectable = false,
 	})
-	local track = frame(hit, 0, 9, w, 6, WHITE, 0.84)
+	local track = frame(hit, 0, 14, w, 6, WHITE, 0.84)
 	corner(track, 3)
 	local fill = frame(track, 0, 0, 0, 6, Theme.Accent)
 	corner(fill, 3)
-	local knob = frame(hit, 0, 5, 14, 14, WHITE)
-	corner(knob, 7)
+	local knob = frame(hit, 0, 8, 18, 18, WHITE)
+	corner(knob, 9)
 	local amount = label(panel, "", 16, ACCENT, x + w + 12, y, 70, 30, "right")
 	local function paint()
 		local value = Config.values[key]
 		local part = math.clamp((value - low) / (high - low), 0, 1)
 		fill.Size = UDim2.fromOffset(floor(w * part + 0.5), 6)
-		knob.Position = UDim2.fromOffset(floor(w * part - 7 + 0.5), 5)
+		knob.Position = UDim2.fromOffset(floor(w * part - 9 + 0.5), 8)
 		amount.Text = if format == "%" then ("%d%%"):format(floor(value * 100 + 0.5)) else format:format(value)
 	end
 	local function drag(mouse_x: number)
@@ -950,11 +962,11 @@ function Menu:choice_row(panel, y: number, text: string, key: string, options, n
 		self:put(key, options[(index - 1 + step) % #options + 1])
 		self:rebuild()
 	end
-	self:button(panel, x, y + 2, 44, 26, "<", function()
+	self:button(panel, x, y - 2, 44, 34, "<", function()
 		switch(-1)
 	end)
 	label(panel, names[index], 17, ACCENT, x + 50, y, w, 30, "center")
-	self:button(panel, x + 56 + w, y + 2, 44, 26, ">", function()
+	self:button(panel, x + 56 + w, y - 2, 44, 34, ">", function()
 		switch(1)
 	end)
 end
@@ -992,9 +1004,9 @@ function Menu:build_settings(screen)
 	local lw = if side then 162 else 256
 	local values = Config.values
 	if self.tab == "game" then
-		self:slider_row(panel, top, "Mouse sensitivity", "sens", 0.2, 3.0, 0.05, "x%.2f", lw)
+		self:slider_row(panel, top, if Input.touch then "Look sensitivity" else "Mouse sensitivity", "sens", 0.2, 3.0, 0.05, "x%.2f", lw)
 		self:slider_row(panel, top + gap, "Aim sensitivity", "aim_sens", 0.2, 1.5, 0.05, "x%.2f", lw)
-		self:toggle_row(panel, top + gap * 2, "Invert mouse Y", "invert_y", lw)
+		self:toggle_row(panel, top + gap * 2, if Input.touch then "Invert vertical look" else "Invert mouse Y", "invert_y", lw)
 		local outlines, numbers = {}, {}
 		for i, entry in Config.OUTLINES do
 			outlines[i], numbers[i] = entry[1], i
@@ -1004,7 +1016,7 @@ function Menu:build_settings(screen)
 			self:toggle_row(panel, top + gap * 4, "Bots shoot", "bots_fire", lw)
 		end
 		self:choice_row(panel, top + gap * (if Rules.BOTS then 5 else 4), "Aim perspective", "aim_view", {1, 2}, {"First person", "Third person"}, lw)
-		label(panel, "Use " .. Config.key_name("aim_view") .. " during a match to switch perspective.", 14, MUTED, 30, top + 246, w - 60, 28)
+		label(panel, if Input.touch then "While aiming, tap 1P/3P to switch perspective." else "Use " .. Config.key_name("aim_view") .. " during a match to switch perspective.", 14, MUTED, 30, top + 246, w - 60, 28)
 	elseif self.tab == "aim" then
 		local box = frame(panel, 30, top + 4, 206, 244, Theme.Navy, 0.25)
 		corner(box, 18)
@@ -1056,8 +1068,16 @@ function Menu:build_settings(screen)
 				self:rebuild()
 			end, 16, "center", chosen)
 		end
-		label(panel, ("In game, %s moves the camera to the other shoulder"):format(Config.key_name("shoulder")), 14, MUTED,
+		label(panel, if Input.touch then "Choose Left or Right to switch shoulders." else ("In game, %s moves the camera to the other shoulder"):format(Config.key_name("shoulder")), 14, MUTED,
 			30, top + gap * 6 + 70, w - 60, 22)
+	elseif self.tab == "keys" and Input.touch then
+		for i, entry in TOUCH_HELP do
+			local column = (i - 1) // 7
+			local x, y = 30 + column * 358, top + (i - 1) % 7 * 54
+			label(panel, entry[1], 17, ACCENT, x, y, 336, 22).FontFace = Theme.Bold
+			label(panel, entry[2], 17, TEXT, x, y + 22, 336, 22)
+		end
+		return
 	elseif self.tab == "keys" then
 		for i, action in Config.ACTIONS do
 			local column = (i - 1) // 8
@@ -1076,8 +1096,8 @@ function Menu:build_settings(screen)
 		self:toggle_row(panel, top, "Shadows", "shadows", lw)
 		self:toggle_row(panel, top + gap, "Glow", "bloom", lw)
 		self:toggle_row(panel, top + gap * 2, "Show FPS", "show_fps", lw)
-		label(panel, "Frame rate limit and graphics quality are in the Roblox menu:", 15, MUTED, 30, top + gap * 3 + 14, w - 60, 22)
-		label(panel, "Esc > Settings > Maximum Frame Rate  (240 gives the least input lag)", 15, TEXT, 30, top + gap * 3 + 40, w - 60, 22)
+		label(panel, if Input.touch then "For smoother play, open Roblox settings." else "Frame rate and graphics quality are in Roblox settings.", 15, MUTED, 30, top + gap * 3 + 14, w - 60, 22)
+		label(panel, if Input.touch then "Set Graphics Mode to Manual and lower Graphics Quality." else "Esc > Settings > Maximum Frame Rate", 15, TEXT, 30, top + gap * 3 + 40, w - 60, 22)
 	elseif self.tab == "sound" then
 		self:slider_row(panel, top, "Master volume", "vol_master", 0, 1, 0.05, "%", lw)
 		self:slider_row(panel, top + gap, "Gunshots and reload", "vol_weapon", 0, 1, 0.05, "%", lw)
@@ -1399,7 +1419,7 @@ end
 
 function Menu:build_utility(screen)
 	local host = self:window(screen, 568, 540, 0.15, if self.state == "main" then 320 else nil)
-	title(host, "Utility", 32, 24, 16, 320, 40)
+	title(host, "Gadgets", 32, 24, 16, 320, 40)
 	self:button(host, 438, 18, 108, 36, "Back", function() self:close_page() end, 16, "center", false, "soft")
 	local key = if Input.touch then "Tap gadget" else Config.key_name("utility")
 	label(host, "One active gadget   ·   " .. key, 14, MUTED, 26, 58, 510, 22)
@@ -1414,7 +1434,13 @@ function Menu:build_utility(screen)
 		title(card, info.title, 21, 136, 10, 264, 31)
 		bold(label(card, if worn then "Equipped" else "Equip", 15, if worn then ACCENT else WHITE, 404, 10, 104, 31, "right"))
 		label(card, info.about, 14, TEXT, 136, 43, 372, 38).TextWrapped = true
-		label(card, info.how, 13, MUTED, 136, 81, 372, 43).TextWrapped = true
+		local how = info.how
+		if Input.touch and id == "grapple" then
+			how = "Tap the hook, aim at a surface, then fire. Jump or tap the hook again to release."
+		elseif Input.touch and id == "stim" then
+			how = "Tap the stim to close the gap, flank or escape."
+		end
+		label(card, how, 13, MUTED, 136, 81, 372, 43).TextWrapped = true
 	end
 end
 
