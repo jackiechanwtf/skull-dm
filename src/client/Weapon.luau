@@ -241,6 +241,10 @@ function Weapon.new(player, bots, skin: Color3)
 	self.wall_hand = Guns.hand(model.upper, Vector3.zero, skin, "fist")
 	self.wall_hand.visible = false
 	self.wall_hand.nohit = true
+	self.launcher = Guns.hookLauncher(model.upper)
+	self.hookHand = Guns.hand(model.upper, Vector3.zero, skin, "fist")
+	self.hookHand.nohit = true
+	self.launcher.visible, self.hookHand.visible = false, false
 
 	self.lamps = {
 		rifle = Fx.lamp(5.0, C(1, 0.7, 0.3)),
@@ -455,7 +459,15 @@ function Weapon:view_model(view: CFrame, root: CFrame)
 	local item = self.item
 	local spec = self.specs[item.kind]
 	local k = if self.lobby == "" and not player.dead and spec then self.fp else 0
-	model:first_person(k > 0.5, item.kind == "bow")
+	model:first_person(k > 0.5, item.kind == "bow" and not self.launcher.visible)
+	if self.launcher.visible then
+		self.placed = false
+		if k > 0 then
+			local first = model.upper:world(root):ToObjectSpace(view * CFrame.new(.22,-.32,-.49))
+			self:pose_hook(CFrame.new(.19,.36,-.38):Lerp(first,k))
+		end
+		return
+	end
 	local node = item.parts.node
 	if k <= 0 then
 		if self.placed then
@@ -608,7 +620,7 @@ function Weapon:step(delta: number)
 	local hooked = player.utility:busy() or player.utility.waitRelease==true
 	local firing = active and not sprinting and not hooked and Input.fire()
 	-- у катаны кнопка прицела это выпад, а не прицел
-	local aimDown = Input.aim()
+	local aimDown = Input.aim() and not player.utility:trackingOrb()
 	local aim_key = active and not sprinting and not hooked and aimDown
 	local can_aim = self.item.kind ~= "potion" and self.item.kind ~= "katana"
 	self.aiming = aim_key and can_aim
@@ -747,8 +759,14 @@ function Weapon:step(delta: number)
 	-- пистолет: руки выпрямляются мгновенно, опускаются не спеша
 	local drawn = if engaged then 1 else 0
 	self.draw_k = lerp(self.draw_k, drawn, 1 - math.exp(-(if engaged then 26 else 7) * delta))
+	local utility = player.utility
+	local grapple = not player.dead and (utility:holding() or (utility:targeting() and not utility:blinkReady()))
+	if self.launcher.visible and not grapple then self.wall_hand.visible = false end
+	self.launcher.visible, self.hookHand.visible = grapple, grapple
 	if not player.dead then
 		self:pose_gun(engaged)
+		self:gun().visible = not grapple
+		if grapple then self:pose_hook(CFrame.new(.19,.36,-.38)) end
 	end
 	self.aim_info = if player.dead then nil else self:trace(self:aim_forward())
 end
@@ -1448,12 +1466,23 @@ function Weapon:pose_gun(engaged: boolean)
 end
 
 -- Луч лазера упирается в то, на что смотрит ствол
+function Weapon:pose_hook(cf)
+	local model = self.player.model
+	local left = cf * CFrame.new(-.135,.045,-.18)
+	self.launcher.cf, self.hookHand.cf = cf, cf
+	self.wall_hand.visible = true
+	self.wall_hand.cf = left
+	model:reach_arm(1,left.Position)
+	model:reach_arm(2,cf.Position)
+	model.rope_hand = cf * V(0,.115,-.34)
+end
+
 function Weapon:pose_laser()
 	local parts = self.item.parts
 	if parts.beam then
 		-- точка лазера там, куда полетит пуля
 		local info = self.aim_info
-		Guns.beam(parts, self:gun():world(self.player:model_world()), self.player.world, true, info and info.point)
+		Guns.beam(parts, self:gun():world(self.player:model_world()), self.player.world, not self.launcher.visible, info and info.point)
 	end
 end
 
@@ -2420,7 +2449,7 @@ function Weapon:shoot_projectile()
 	end
 	local speed = spec.speed
 	if spec.min_speed then
-		speed = lerp(spec.min_speed, spec.speed, self.draw)
+		speed = lerp(spec.min_speed, spec.speed, self.draw ^ 1.25)
 	end
 	local velocity = direction * speed
 	if self.projectiles then

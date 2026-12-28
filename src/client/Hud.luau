@@ -217,23 +217,51 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 	local player = weapon.player
 	local c = self.cross
 	if player.utility:holding() then return end
+	if player.utility:blinkReady() or (player.utility:trackingOrb() and Input.aim()) then
+		local cyan = Utility.LIST.blink.color
+		if Input.aim() then
+			local path = player.utility:previewPath()
+			local px, py
+			local function line(point,alpha,width)
+				local x,y,front = project(g,camera,point)
+				if not front or x < -g.w or x > 2*g.w or y < -g.h or y > 2*g.h then
+					px=nil
+					return
+				end
+				if px and (x-px)^2+(y-py)^2>.04 then
+					g:line(px,py,x,y,cyan,alpha,width)
+				end
+				px,py=x,y
+			end
+			local hand = if player.utility:blinkReady() then player.utility.previewHand else nil
+			for i,p in path do
+				local pt=p.pos
+				if hand and not p.bounce and not p.last then
+					pt += (hand-path[1].pos)*math.max(0,1-(i-1)/3)^2
+				else
+					hand=nil
+				end
+				line(pt,.85,2)
+			end
+			local endPoint=path[#path]
+			if endPoint.ground then
+				-- Project a world-space ring on the floor plane into the HUD, including behind cover.
+				local up=endPoint.up
+				local side=up:Cross(Vector3.new(0,0,1)).Unit
+				local forward=up:Cross(side)
+				local center=endPoint.ground+up*.012
+				px=nil
+				for i=0,36 do
+					local angle=TAU*i/36
+					line(center+(side*math.cos(angle)+forward*math.sin(angle))*.59,.98,2.5)
+				end
+			end
+		else
+			g:circle(g.w*.5,g.h*.5,2.4,cyan)
+		end
+		return
+	end
 	if player.utility.state == "target" then
-		if player.utility:blinkReady() then
-   local cyan=Utility.LIST.blink.color
-   g:circle(g.w*.5,g.h*.5,2.4,cyan)
-   if Input.aim() then
-    for _,p in player.utility:previewPath() do
-     local x,y,front=project(g,camera,p.pos)
-     if front and x>0 and y>0 and x<g.w and y<g.h then
-      if p.bounce then
-       local col=if p.last and not p.safe then Theme.Hot elseif p.last then cyan else WHITE
-       g:arc(x,y,if p.last then 10 else 5,0,TAU,18,col,.95,2)
-      else g:circle(x,y,2,cyan,.84) end
-     end
-    end
-   end
-   return
-  end
   local anchor = player.utility:find_anchor()
 		if anchor then
 			local x, y, front = project(g, camera, anchor)
@@ -629,6 +657,7 @@ function Hud:inventory(g)
 	local touch = self:fingers()
 	-- На телефоне это сами кнопки выбора, на ПК достаточно короткой подсказки.
 	if not touch then
+		if weapon.player.utility:holding() or weapon.player.utility:targeting() then return end
 		if self.lastSlot~=weapon.slot or self.lastItem~=weapon.item then
  if self.lastSlot then self.slotUntil=os.clock()+1.25 end
  self.lastSlot,self.lastItem=weapon.slot,weapon.item
@@ -696,6 +725,8 @@ function Hud:utility(g)
 end
 
 function Hud:ammo(g)
+	local utility = self.weapon.player.utility
+	if utility:targeting() or utility:holding() then return end
 	local weapon = self.weapon
 	local item = weapon.item
 	local text = ("%d / %d"):format(item.ammo, item.mag_size)

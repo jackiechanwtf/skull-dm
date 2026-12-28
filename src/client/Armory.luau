@@ -242,8 +242,9 @@ function Armory:step(delta: number, camera: CFrame)
 	self.clock += delta
 	local gun = self.gun
 	local k = self.fit * (1 - 0.045 * math.exp(-17 * self.clock))
-	local yaw = math.pi / 2 + sin(self.clock * 0.6) * 0.3 + self.spin
-	local base = CFrame.new(ORIGIN) * CFrame.Angles(0.12, 0, 0) * CFrame.Angles(0, yaw, 0)
+	local flat = gun.id == "vector"
+	local yaw = math.pi / 2 + self.spin + (if flat then 0 else sin(self.clock * 0.6) * 0.3)
+	local base = CFrame.new(ORIGIN) * CFrame.Angles(if flat then 0 else 0.12, 0, 0) * CFrame.Angles(0, yaw, 0)
 	gun.root.scale = V(k, k, k)
 	gun.root:render(base * CFrame.new(-gun.center * k), gun.holder)
 	self.blur.FocusDistance = (camera.Position - ORIGIN).Magnitude * S

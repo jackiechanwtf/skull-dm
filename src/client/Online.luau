@@ -84,7 +84,7 @@ function Online.new(ctx)
 	end
 	ctx.player.utility.onBlink=function(look)
   if self.deployed then event:FireServer("blink",look)
-  elseif ctx.player.rangeHud then ctx.flash:throw(ctx.player.body.pos+Vector3.new(0,.35,0),look*12+Vector3.new(0,2.4,0),true,ctx.player) end
+  elseif ctx.player.rangeHud then ctx.player.utility.flightOrb=ctx.flash:throw(Arena.throwOrigin(ctx.player.world,ctx.player.body.pos,look),look*12+Vector3.new(0,2.4,0),true,ctx.player) end
  end
  ctx.player.utility.on_throw = function(origin, velocity)
 		if self.deployed then
@@ -115,13 +115,13 @@ function Online:deploy()
 	if self.waiting then
 		return
 	end
-	Arena.show(self.ctx.player.world,self.arena or 1)
+	Arena.show(self.ctx.player.world,self.arena or Arena.BLOOM)
  self.deployed, self.waiting = true, true
 	event:FireServer("deploy", Config.values.skin, Config.values.gun_skin, Skins.wear(),Config.values.volt)
 end
 
 function Online:leave()
-	Arena.show(self.ctx.player.world,1)
+	Arena.show(self.ctx.player.world,Arena.BLOOM)
  self.deployed, self.waiting = false, false
 	event:FireServer("leave")
 end
@@ -327,8 +327,14 @@ function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, 
 end
 
 -- чужая граната: дальше она летит у нас точно так же
-function Online:on_orb(origin,velocity)
- self.ctx.flash:throw(origin,velocity,true)
+function Online:on_orb(origin,velocity,id)
+	local orb = self.ctx.flash:throw(origin,velocity,true)
+	if id == self.me then self.ctx.player.utility.flightOrb = orb end
+end
+function Online:on_blinkRefund()
+	local utility = self.ctx.player.utility
+	utility.flightOrb = nil
+	utility.cooldown = 0
 end
 function Online:on_blink(id,from,dst)
  if id==self.me and self.deployed then

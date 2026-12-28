@@ -25,10 +25,10 @@ Skulls.RED = RED
 -- Сам череп из блоков
 function Skulls.build()
 	local root = Node.new(nil)
-	local bone = C(1,.075,.105)
-	local shade = C(.62,.013,.045)
+	local bone = C(.035,.035,.045)
+	local shade = C(.075,.07,.085)
 	local pit = C(0.16, 0.0, 0.0)
-	local fire = C(.04,.002,.006)
+	local fire = RED
 	local function box(size, at, color, glow)
 		local node = Node.box(root, size, at, color)
 		if glow then

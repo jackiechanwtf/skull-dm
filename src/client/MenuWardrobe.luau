@@ -30,9 +30,9 @@ local SLOT_VIEWS = {
 
 -- лента кейса: карточка, шаг, сколько карточек и на какой выпавшая
 local CARD_W, CARD_H, STEP = 108, 146, 114
-local REEL_COUNT, REEL_WIN = 44, 38
+local REEL_COUNT, REEL_WIN = 52, 46
 local REEL_W = 680
-local SPIN = 1.8
+local SPIN = 3.8
 local CASE_PANEL = 760 -- правый край окна кейса, персонаж стоит правее
 -- что стоит на ленте, пока кейс не открывали
 local SHOWCASE = { "Demon", "Ninja", "Yeti", "Skull King", "Dino", "Seraph" }
@@ -634,7 +634,7 @@ local function rank(i: number): number
 	function Menu:build_shop(screen)
 		local shop = Theme.glass(frame(screen, 34, 24, 480, self.h - 34, PANEL, 0.16), 24)
 		self:mountBack(shop)
-		title(shop, "SHOP", 32, 22, 15, 146, 46)
+		title(shop, "WARDROBE", 25, 22, 15, 166, 46)
 		local profile = self.ctx.online.profile
 		skull_icon(shop, 217, 38, 0.9)
 		bold(label(shop, if profile.loaded then tostring(profile.skulls) else "...", 18, Theme.Gold, 238, 18, 96, 40))
@@ -704,19 +704,14 @@ local function rank(i: number): number
 			self:rebuild()
 			return
 		end
-		if case.amount > 1 then
-			case.state, case.page = "done", 1
- local best=0
- for i,d in case.results do
- local rank=if d.effect then 3 elseif d.rarity=="legendary" then 2 elseif d.rarity=="epic" then 1 else 0
- if rank>best then
- best=rank case.index,case.effect,case.rarity,case.chosen=d.index,d.effect,d.rarity,i
- case.reveal=true
- end end
- if best>0 then self:preview_skin() self:face_closet() end
-			sound(self, "jackpot")
-			self:rebuild()
-			return
+		case.page = 1
+		local best = -1
+		for i, d in case.results do
+			local rank = if d.effect then 4 elseif d.rarity == "legendary" then 3 elseif d.rarity == "epic" then 2 elseif d.rarity == "rare" then 1 else 0
+			if rank > best then
+				best, case.chosen = rank, i
+				index, rarity, effect, refund = d.index, d.rarity, d.effect, d.refund
+			end
 		end
 		-- на ленте один и тот же набор не попадается ближе, чем через семь карточек:
 		-- на каждый набор хватает одной картинки
@@ -730,15 +725,15 @@ local function rank(i: number): number
 			if i < REEL_WIN and REEL_WIN - i <= 7 then
 				taken[index] = true
 			end
-			local a, kind, fx
+			local a, kind
 			for _ = 1, 40 do
-				a, kind, fx = Cases.pick(rng)
+				a, kind = Cases.pick(rng)
 				if not taken[a] then
 					break
 				end
 			end
 			reel[i] = if i == REEL_WIN then { index = index, rarity = rarity, effect = effect }
-				else { index = a, rarity = kind, effect = fx }
+				else { index = a, rarity = kind }
 		end
 		-- останавливается не ровно по середине карточки
 		local goal = (REEL_WIN - 1) * STEP + CARD_W / 2 - REEL_W / 2 + (rng:NextNumber() - 0.5) * (CARD_W - 20)
@@ -771,7 +766,7 @@ local function rank(i: number): number
 			end
 		elseif case.state == "spin" then
 			case.t = min(case.t + delta / SPIN, 1)
-			case.at = case.goal * (1 - (1 - case.t) ^ 4.2)
+			case.at = case.goal * (1 - (1 - case.t) ^ 3.2)
 			if case.strip then
 				case.strip.Position = UDim2.fromOffset(floor(-case.at), 0)
 				self:reel_pictures()
@@ -806,11 +801,14 @@ local function rank(i: number): number
 		corner(card, 12)
 		local window = frame(card, 4, 4, CARD_W - 8, 104, backdrop(drop.rarity))
 		corner(window, 10)
+		if drop.effect then
+			bold(label(window, "?", 64, Theme.Gold, 0, 0, CARD_W-8, 104, "center"))
+			bold(label(card, "UNUSUAL", 14, Theme.Gold, 0, 111, CARD_W, 27, "center"))
+			return window
+		end
 		local name = bold(label(card, look.name, 13, WHITE, 4, 110, CARD_W - 8, 17, "center"))
 		name.TextTruncate = Enum.TextTruncate.AtEnd
-		local fx = if drop.effect then Wardrobe.item("effect", drop.effect) else nil
-		bold(label(card, if fx then "UNUSUAL" else style.title, 10, if fx then purple else style.color,
-			4, 126, CARD_W - 8, 13, "center"))
+		bold(label(card, style.title, 10, style.color, 4, 126, CARD_W - 8, 13, "center"))
 		return window
 	end
 
@@ -823,6 +821,7 @@ local function rank(i: number): number
 		local first = floor((case.at or 0) / STEP) + 1
 		for i = first, min(first + 6, #case.windows) do
 			local drop = case.drops[i]
+			if drop.effect then continue end
 			self.previews:reel(case.windows[i], drop.index, 0, 0, CARD_W - 8, 104, backdrop(drop.rarity))
 		end
 	end
@@ -940,6 +939,7 @@ local function rank(i: number): number
 		end
 		if case.reel then
 			self:reel_pictures()
+			frame(reel, REEL_W/2-1, 0, 2, CARD_H+14, Theme.Gold).ZIndex = 4
 			local marker = frame(reel, REEL_W / 2 - 6, -6, 12, 12, Theme.Gold)
 			marker.Rotation = 45
 			marker.ZIndex = 4

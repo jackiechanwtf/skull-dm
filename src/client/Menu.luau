@@ -46,7 +46,7 @@ local SLOT_SHORT = { sight = "Optic", muzzle = "Muzzle", mag = "Mag", grip = "Gr
 local GOOD = C(0.5, 0.92, 0.55)
 local BAD = C(1.0, 0.45, 0.38)
 local LIST_W = 340
-local TAB_SHORT = { rifles = "Rifles", small = "Sidearms", shotguns = "Shotguns", machine = "Machine", heavy = "Heavy", special = "Special" }
+local TAB_SHORT = { rifles = "Rifles", small = "SMG", pistols = "Pistols", shotguns = "Shotguns", machine = "Machine", heavy = "Heavy", special = "Special" }
 local TABS = { { "game", "Gameplay" }, { "aim", "Crosshair" }, { "keys", "Controls" }, { "camera", "Camera" }, { "video", "Video" }, { "sound", "Audio" } }
 -- готовые положения камеры: название, расстояние, вбок, высота
 local PRESETS = { { "Default", 2.1, 0.9, 0.05 }, { "Close", 1.6, 0.75, 0.05 }, { "Far", 4.6, 1.3, 0.2 }, { "Centered", 3.4, 0, 0.5 } }
@@ -423,6 +423,7 @@ end
 
 -- Хаб: персонаж стоит лицом к камере, матч идёт без нас
 function Menu:open_main()
+	Arena.show(self.ctx.player.world,Arena.BLOOM)
 	self.state = "main"
 	self.page = ""
 	self.previewing = false
@@ -987,13 +988,13 @@ function Menu:build_gun_list(host)
 	-- вкладки по видам оружия
 	local open = Arsenal.category(self.mod_gun)
 	local list = {}
-	local wide = 110
 	for i, group in Arsenal.CATEGORIES do
+		local wide = if i<=4 then 82 else 110
 		local on = group.id == open
 		if on then
 			list = group.list
 		end
-		self:button(host, 32 + (i - 1) % 3 * 115, 162 + floor((i - 1) / 3) * 36, wide, 32, TAB_SHORT[group.id], function()
+		self:button(host, 32+(if i<=4 then i-1 else i-5)*(wide+5), if i<=4 then 162 else 198, wide, 32, TAB_SHORT[group.id], function()
 			-- на вкладке сразу смотрим на своё, если что-то из неё взято
 			local pick = group.list[1]
 			for _, id in profile.loadout do
@@ -1287,7 +1288,7 @@ function Menu:mountBack(panel)
 	back.ZIndex=10
 	return back
 end
-local pages={{"ARMORY","gunsmith"},{"SHOP","shop"},{"GADGETS","utility"},{"CASES","cases"},{"RANKING","top"},{"SETTINGS","settings"}}
+local pages={{"ARMORY","gunsmith"},{"WARDROBE","shop"},{"GADGETS","utility"},{"CASES","cases"},{"RANKING","top"},{"SETTINGS","settings"}}
 local function open(m,id)
 	return function() m:open_page(id) end
 end
@@ -1327,10 +1328,10 @@ function Menu:testGun()
  local gear={if heavy then "rifle" else gun,if gun=="shotgun" then "smg" else "shotgun",if heavy then gun else "launcher"}
  self.training=gun
  ctx.player.rangeHud=ctx.hud
- ctx.others.training=ctx.player.world.rooms[4].targets
- Arena.show(ctx.player.world,4)
+ ctx.others.training=ctx.player.world.rooms[Arena.RANGE].targets
+ Arena.show(ctx.player.world,Arena.RANGE)
  ctx.weapon:set_loadout(gear,mods)
- self:spawned(V(0,301,8),0)
+ self:spawned(V(0,ctx.player.world.rooms[Arena.RANGE].y+1,8),0)
  if heavy then ctx.weapon:equip(3) end
 end
 function Menu:exitRange()
@@ -1339,7 +1340,6 @@ function Menu:exitRange()
  self:drop_preview()
  self.training=nil c.others.training=nil c.player.rangeHud=nil
  c.hud.confirm=nil c.hud.goalUntil=nil
- Arena.show(c.player.world,1)
  c.weapon:set_loadout(c.online.profile.loadout,c.online.profile.mods)
  c.reset()
  self:open_main()
@@ -1367,18 +1367,26 @@ function Menu:voteMap(count,left,send)
  local clock=words(host,"",760,0,254,62,26,accent,mono,"right")
  for i,name in Arena.names do
   local index=i
-  local btn=action(self,host,6+(i-1)*340,93,327,236,"",function()
+  local btn=action(self,host,6+(i-1)*255,93,243,236,"",function()
    if not self.choice then self.choice=index send(index) end
   end,if self.choice==i then "hot" else "tile")
   local tint=if self.choice==i then ink else paper
-  local ax=({rgb(245,174,77),rgb(235,102,50),rgb(61,205,202)})[i]
-  local pane=slab(btn,10,10,307,142,ink,0)
+  local ax=({rgb(245,174,77),rgb(235,102,50),rgb(61,205,202),rgb(245,159,187)})[i]
+  local pane=slab(btn,10,10,223,142,ink,0)
+  if i==Arena.BLOOM then
+   slab(pane,104,68,14,66,rgb(184,115,85),0,3)
+   for _,v in {{33,56,95,36},{98,43,94,41},{56,23,82,45},{100,30,51,25}} do
+    slab(pane,v[1],v[2],v[3],v[4],ax,.14,15)
+   end
+   slab(pane,62,120,99,15,rgb(228,202,170),0,3)
+  else
   for col=1,10 do
    local ht=if i==1 then 24+(col*43)%96 elseif i==2 then 26+(col%3)*26 else 124-math.abs(5.5-col)*21
-   slab(pane,6+(col-1)*30,135-ht,25,ht,ax,if col%3==0 then .17 else .55,2)
+   slab(pane,5+(col-1)*21,135-ht,18,ht,ax,if col%3==0 then .17 else .55,2)
   end
-  words(btn,name,18,161,294,39,26,tint,display)
-  words(btn,tostring(count[i]).." VOTES",19,199,230,25,15,tint,mono)
+  end
+  words(btn,name,18,161,211,39,26,tint,display)
+  words(btn,tostring(count[i]).." VOTES",19,199,210,25,15,tint,mono)
  end
  local deadline=os.clock()+left
  task.spawn(function()
@@ -1509,7 +1517,7 @@ local function gunBounds(w)
 	return 478,w-28,288,298
 end
 Menu.gunBounds=gunBounds
-local cats={"RIFLES","SMG","SHOTGUNS","MG","HEAVY","SPECIAL"}
+local cats={"RIFLES","SMG","PISTOLS","SHOTGUNS","MG","HEAVY","SPECIAL"}
 function Menu:build_gunsmith(screen)
 	if self.state~="main" then return oldArmory(self,screen) end
 	local w=self.w
@@ -1553,9 +1561,9 @@ function Menu:build_gunsmith(screen)
 	for i,cat in Arsenal.CATEGORIES do
 		local active=group==cat.id
 		if active then list=cat.list end
-		local cw=if pale then 134 else (railW-32)/3
-		local x=if pale then 28+(i-1)*cw else rail+16+(i-1)%3*cw
-		local y=if pale then 420 else 91+floor((i-1)/3)*41
+		local cw=if pale then 134 else (railW-32)/(if i<=4 then 4 else 3)
+		local x=if pale then 28+(i-1)*cw else rail+16+(if i<=4 then i-1 else i-5)*cw
+		local y=if pale then 420 else 91+(if i<=4 then 0 else 41)
 		action(self,host,x,y,cw-4,36,cats[i],function()
 			local pick=cat.list[1]
 			for _,loaded in prof.loadout do

@@ -1,15 +1,22 @@
+local Rules = require(script.Parent.Rules)
+local TARGET_HP = Rules.MAX_HP + Rules.MAX_SHIELD
 local M=require(script.Parent.Mathx)
 local V=Vector3.new
-local R={names={"CITY","FREIGHT","REACTOR"}}
+local Bloom = require(script.Parent.Bloom)
+local R={names={"CITY","FREIGHT","REACTOR","BLOOM"}, RANGE=5, BLOOM=4}
 local rgb=Color3.fromRGB
-function R.build(world)
+function R.build(world,crates)
 	world.rooms={}
-	for i=2,4 do
+	for i=2,R.RANGE do
 		local y=(i-1)*100
 		local model=Instance.new("Model")
 		model.Name=R.names[i] or "FIRING RANGE"
 		local room={model=model,spawns={},y=y,targets={}}
 		world.rooms[i]=room
+		if i==R.BLOOM then
+			Bloom(world,room,crates)
+			continue
+		end
 		local base=rgb(39,44,55)
 		local light=rgb(138,151,162)
 		local accent=if i==2 then rgb(244,111,46) elseif i==3 then rgb(39,206,190) else rgb(255,182,40)
@@ -25,7 +32,7 @@ function R.build(world)
 			p.Parent=model
 			return p
 		end
-		local b=if i==4 then 13 else 31
+		local b=if i==R.RANGE then 13 else 31
 		box(0,-.5,0,b*2+2,1,b*2+2,light)
 		box(0,14,0,b*2+2,1,b*2+2,base)
 		for _,k in {-1,1} do
@@ -69,7 +76,7 @@ function R.build(world)
 			for n,z in {-1,-6,-10} do
 				local x=(n-2)*5
 				local pos=V(x,y+1,z)
-				local target={pos=pos,id=-n,hp=150,shield=0,flags=0,parts={},boxes={},dummy=true,present=true,dead=false}
+				local target={pos=pos,id=-n,hp=TARGET_HP,shield=0,flags=0,parts={},boxes={},dummy=true,present=true,dead=false}
 				local function piece(dy,w,h,color,zone)
 					local part=box(x,1+dy,z,w,h,.42,color,true)
 					if part then table.insert(target.parts,part) end
@@ -81,7 +88,7 @@ function R.build(world)
 					self.hp=math.max(0,self.hp-v)
 					if self.hp==0 then
 						for _,p in self.parts do p.Transparency=.9 end
-						task.delay(1.2,function() self.hp=150 for _,p in self.parts do p.Transparency=0 end end)
+						task.delay(1.2,function() self.hp=TARGET_HP for _,p in self.parts do p.Transparency=0 end end)
 					end
 				end
 				table.insert(room.targets,target)
@@ -92,26 +99,88 @@ end
 function R.show(world,n)
 	for id,room in world.rooms do room.model.Parent=if id==n then workspace else nil end
 end
+local UP = V(0,1,0)
+local axes = {V(1,0,0),V(0,0,1)}
+
+function R.throwOrigin(world,center,look)
+	local chest = center + UP*.35
+	local right = look:Cross(UP)
+	if right.Magnitude > .001 then right = right.Unit end
+	local hand = chest + look*.53 - right*.28 + UP*.14
+	local hit = world:raycast(chest,hand)
+	if hit then return chest:Lerp(hand,math.max(0,(hit.distance-.12)/(hand-chest).Magnitude)) end
+	return hand
+end
+
 function R.advance(world,g)
+	g.start = g.start or g.pos
 	local dt=1/60
 	g.vel-=V(0,10.5*dt,0)
 	local nextPos=g.pos+g.vel*dt
 	local hit=world:raycast(g.pos,nextPos)
+	-- Reflect at the playable edge before a throw can fall into the void.
+	for _,axis in axes do
+		local after=nextPos:Dot(axis)
+		if math.abs(after)>78.9 then
+			local before=g.pos:Dot(axis)
+			local sign=math.sign(after)
+			if before*sign<=78.9 then
+				local t=(78.9*sign-before)/(after-before)
+				local at=g.pos:Lerp(nextPos,t)
+				if not hit or (at-g.pos).Magnitude<hit.distance then
+					hit={position=at,normal=-axis*sign,distance=(at-g.pos).Magnitude}
+				end
+			end
+		end
+	end
 	if hit then
 		local norm=hit.normal
 		local dot=g.vel:Dot(norm)
 		g.pos=hit.position+norm*.09
 		if dot<0 then
 			g.vel=(g.vel-norm*dot)*.82-norm*dot*.62
+			if g.bounces==0 then g.first=g.pos end
 			g.bounces+=1
 			if g.bounces>=2 then return norm end
 		end
 	else g.pos=nextPos end
 end
-function R.landing(world,pos,normal)
-	for _,step in {0,.45,.95,1.45} do
-		local p=pos+normal*.52+V(0,step,0)
-		if math.abs(p.X)<79 and math.abs(p.Z)<79 and p.Y> -10 and world:fits(p,1.92,.41) and not world:raycast(pos,p) then return p end
+-- Position is the centre of the capsule. The other results describe the ground under it.
+function R.landing(world,pos,normal,allowed)
+	local offset = V(normal.X,0,normal.Z)*.49
+	local function try(delta)
+		local probe = pos + delta
+		if math.abs(probe.X)>=79 or math.abs(probe.Z)>=79 then return end
+		if delta.Magnitude>.001 and world:raycast(pos,probe) then return end
+		local hit = world:raycast(probe,probe-UP*46)
+		if not hit or hit.normal.Y<.68 or hit.position.Y< -10 then return end
+		local center = hit.position + UP*(.57+.41/hit.normal.Y)
+		if not world:fits(center,1.92,.41) then return end
+		if allowed and not allowed(center) then return end
+		return center,hit.position,hit.normal
+	end
+	local dst,at,n = try(offset)
+	if dst then return dst,at,n end
+	for _,radius in {.59,1.12,1.85,2.65,3.8} do
+		for i=0,11 do
+			local angle=i*math.pi/6
+			dst,at,n=try(V(math.cos(angle)*radius,0,math.sin(angle)*radius))
+			if dst then return dst,at,n end
+		end
+	end
+end
+
+function R.resolve(world,g,normal,origin,allowed)
+	local function valid(p)
+		return math.abs(p.Y-origin.Y)<45 and (not allowed or allowed(p))
+	end
+	local dst,at,n = R.landing(world,g.pos,normal or UP,valid)
+	if dst then return dst,at,n end
+	for _,point in {g.first or g.start,g.start,origin} do
+		if point then
+			dst,at,n=R.landing(world,point,UP,valid)
+			if dst then return dst,at,n end
+		end
 	end
 end
 function R.blade(origin,look,center,reach,world)

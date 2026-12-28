@@ -200,7 +200,7 @@ function Marks.bars(folder: Instance, at: Vector3, name: string?)
 				broke = 1
 			end
 		end
-		segments(shield, max_shield or 50)
+		segments(shield, max_shield or 100)
 		segments(hp, max_hp or 100)
 		advance(shield, shield_part, delta, snap)
 		advance(hp, hp_part, delta, snap)

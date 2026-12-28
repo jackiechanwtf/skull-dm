@@ -266,7 +266,7 @@ return function(Menu, kit)
 
 	-- Центр всей строки остаётся на оси персонажа и кнопки Play.
 	local function navigation(menu, screen, y)
-		local width = 810
+		local width = 834
 		local scale = if Input.touch then math.min(1.45, (menu.w - 48) / width) else 1
 		local bar = Theme.glass(frame(screen, (menu.w - width * scale) / 2, y, width, 54, PANEL, 0.08), 20)
 		make("UIScale", bar, { Scale = scale })
@@ -277,11 +277,11 @@ return function(Menu, kit)
 			end, 16, "center", false, "tab")
 		end
 		tab(162, 102, "Armory", "gunsmith")
-		tab(264, 82, "Shop", "shop")
-		tab(346, 92, "Gadgets", "utility")
-		tab(438, 124, "Skin Cases", "cases")
-		tab(562, 139, "Leaderboard", "top")
-		tab(701, 103, "Settings", "settings")
+		tab(264, 106, "Wardrobe", "shop")
+		tab(370, 92, "Gadgets", "utility")
+		tab(462, 124, "Skin Cases", "cases")
+		tab(586, 139, "Leaderboard", "top")
+		tab(725, 103, "Settings", "settings")
 	end
 
 	local function loadout(menu, screen, x, y)

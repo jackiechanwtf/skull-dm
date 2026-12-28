@@ -61,7 +61,10 @@ function Match.new(world, data, send)
 	for id, crate in data.crates or {} do
 		self.crates[id] = { at = crate.at, box = crate.box, reach = crate.reach, hp = Rules.CRATE_HP, back = 0 }
 	end
-	self.citySpawns=self.spawns self.arena=1 self.nextEvent=55 self.mult=1
+	self.citySpawns = self.spawns
+	self.arena = Arena.BLOOM
+	self.spawns = world.rooms[self.arena].spawns
+	self.nextEvent=55 self.mult=1
  return self
 end
 
@@ -762,18 +765,18 @@ function Match:message(player, what, ...)
 	elseif what=="vote" then
   local index=...
   local f=self.finale
-  if f and f.votes and actor.deployed and (index==1 or index==2 or index==3) and not f.votes[player.UserId] then
+  if f and f.votes and actor.deployed and (type(index)=="number" and Arena.names[index]~=nil) and not f.votes[player.UserId] then
    f.votes[player.UserId]=index f.count[index]+=1
    self.send.all("ballot",f.count,math.max(f.left,0))
   end
  elseif what=="blink" then
   local aim=...
   if not self.finale and actor.deployed and actor.alive and vector(aim) and aim.Magnitude>.01 and not actor.orb and self.time>=(actor.blinkAt or 0) then
-   local origin=actor.pos+V(0,.35,0)
+   local origin=Arena.throwOrigin(self.world,actor.pos,aim.Unit)
    local vel=aim.Unit*12+V(0,2.4,0)
    actor.orb={pos=origin,vel=vel,bounces=0,age=0,rest=0}
    actor.blinkAt=self.time+13.8
-   self.send.all("orb",origin,vel)
+   self.send.all("orb",origin,vel,actor.id)
   end
  elseif what == "look" or what == "deploy" then
 		local skin, gun_skin, wear,volt = ...
@@ -1161,17 +1164,21 @@ function Match:worldStep(dt)
    local normal=Arena.advance(self.world,g)
    if normal or g.age>8 then
     a.orb=nil
-    local dst=normal and Arena.landing(self.world,g.pos,normal)
-    if dst and math.abs(dst.Y-a.pos.Y)<45 then
+    local dst=Arena.resolve(self.world,g,normal,a.pos,function(point)
      for _,other in self.actors do
-      if other~=a and other.alive and (other.pos-dst).Magnitude<.88 then dst=nil break end
+      if other~=a and other.deployed and other.alive and (other.pos-point).Magnitude<.88 then return false end
      end
-    else dst=nil end
+     return true
+    end)
     if dst then
      local from=a.pos
      a.pos=dst a.history={} a.state_at=self.time
      self.send.all("blink",a.id,from,dst)
-    else self.send.to(a.player,"toast","No safe landing") end
+    else
+     -- No walkable geometry in reach. Never put the player into a solid.
+     a.blinkAt=self.time
+     self.send.to(a.player,"blinkRefund")
+    end
     break
    end
   end
@@ -1185,7 +1192,7 @@ function Match:step(delta: number)
 		if self.finale.left <= 0 then
 			local f=self.finale
    if not f.votes then
-    f.votes={} f.count={0,0,0} f.left=9
+    f.votes={} f.count=table.create(#Arena.names,0) f.left=9
     self.send.all("ballot",f.count,9)
    else
     local best=math.max(table.unpack(f.count))

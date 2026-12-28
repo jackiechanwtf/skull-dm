@@ -19,7 +19,7 @@ local SPEED = 6.3
 local SPRINT_SPEED = 9.4
 local LEAN_DISTANCE = 0.45
 local LEAN_SPEED = 8.0
-local SLIDE_SPEED = 14.0
+local SLIDE_SPEED = 12.0
 local SLIDE_END_SPEED = 6.3
 local SLIDE_TIME = 1.1
 local SLIDE_EXTENSION = 0.25 -- секунды за выстрел прямо назад
@@ -41,6 +41,7 @@ local SLIDE_CAMERA_HEIGHT = 0.15
 local GRAVITY = 20.0
 local JUMP_SPEED = 7.0
 local AIR_JUMP_SPEED = 6.5
+local SECOND_JUMP_CARRY = .65
 local MAX_JUMPS = 2
 local COYOTE_TIME = 0.1
 local JUMP_BUFFER = 0.1
@@ -777,7 +778,14 @@ function Player:jump(direction: Vector3)
 	if self.crouching then
 		self:stand_up()
 	end
-	local up = (if self.jumps_used == 0 then JUMP_SPEED else AIR_JUMP_SPEED) * self.perks:more("spring", Perks.STEP.spring)
+	local spring = self.perks:more("spring", Perks.STEP.spring)
+	local up = (if self.jumps_used == 0 then JUMP_SPEED else AIR_JUMP_SPEED) * spring
+	if self.jumps_used == 1 and body.vel.Y > 0 then
+		-- Height is proportional to squared speed. Carry part of the unspent ascent
+		-- without multiplying an external launch from a pad, hook or shotgun.
+		local rising = min(body.vel.Y, JUMP_SPEED * spring)
+		up = max(body.vel.Y, math.sqrt(up*up + SECOND_JUMP_CARRY*rising*rising))
+	end
 	if self.in_mud and self.jumps_used == 0 then
 		up *= 0.85
 	end
