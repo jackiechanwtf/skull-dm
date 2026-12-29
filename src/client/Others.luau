@@ -685,6 +685,8 @@ function Others:pose_gun(actor, pitch: number)
 			model:reach_arm(2, gun.node.cf:PointToWorldSpace(right))
 			return
 		end
+		if actor.reload < 0.5 and kind ~= "bow" and kind ~= "katana"
+			and model:brace(gun, actor.wall_hand, left, right) then return end
 		local joined = 1 - model.carry
 		if model.carry > 0.03 then
 			local _, _, free = Guns.pistol_carry(model.phase, if sprinting then 1 else model.stride / model.RUN_STRIDE,

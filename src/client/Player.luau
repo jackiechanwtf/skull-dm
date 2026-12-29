@@ -185,6 +185,7 @@ function Player:launch(power: number)
 end
 
 function Player:do_launch()
+	self.mantle, self.mantle_wait = nil, 0.15
 	if self.sliding then
 		self:end_slide()
 	end
@@ -217,6 +218,7 @@ function Player:push(velocity: Vector3)
 		self.wall:release()
 	end
 	local body = self.body
+	self.mantle, self.mantle_wait = nil, 0.15
 	local up = if velocity.Y > 0 then math.max(body.vel.Y, 0) + velocity.Y else body.vel.Y + velocity.Y
 	body.vel = V(body.vel.X + velocity.X, math.min(up, 22), body.vel.Z + velocity.Z)
 	self.air_speed = max(Vector2.new(body.vel.X, body.vel.Z).Magnitude, self:run_speed())
@@ -310,6 +312,7 @@ function Player:hurt_by(hp: number, shield: number, from: Vector3?, broke: boole
 end
 
 function Player:die()
+	self.mantle = nil
 	self.utility:cancel()
 	self.dead = true
 	Config.frozen = true
@@ -432,42 +435,81 @@ function Player:wants_fire(): boolean
 	return Input.fire() or Input.aim()
 end
 
--- Lift over a low lip, then carry forward. World:move sweeps the capsule on both legs.
-function Player:climb(delta: number, dir: Vector3)
+-- Низкие препятствия берём шагом, высокие — с разбега или прыжка.
+local PROBE_HEIGHTS = { 0.2, 0.85 }
+local function ledge(self, dir: Vector3)
 	local b, world = self.body, self.world
+	local feet = b.pos - UP * (STAND_HEIGHT / 2)
+	local reach = if self.sprinting then 0.88 else 0.72
+	local face
+	for _, level in PROBE_HEIGHTS do
+		local at = feet + UP * level
+		face = world:raycast(at, at + dir * reach)
+		if face then break end
+	end
+	if not face or abs(face.normal.Y) > 0.15 or -face.normal:Dot(dir) < 0.56 then return end
+
+	-- Пробуем прямо за кромкой: дальняя точка может уже лежать за тонкой оградой.
+	local limit = if self.sprinting or not b.on_floor then 1.65 else 1.18
+	local edge = feet + dir * (face.distance + 0.04)
+	local top = world:raycast(edge + UP * (limit + 0.06), edge)
+	if not top or top.normal.Y < 0.88 then return end
+	local rise = top.position.Y - feet.Y
+	if rise < 0.2 or rise > limit then return end
+	local lift = rise + 0.04
+	local high = b.pos + UP * lift
+	local distance = face.distance + (b.radius + 0.08) / -face.normal:Dot(dir)
+	local target = high + dir * distance
+	-- Вертикальный участок проверяем одной вытянутой капсулой, затем весь путь над краем.
+	if not world:fits(b.pos + UP * (lift / 2 + 0.006), STAND_HEIGHT + lift - 0.012, b.radius) then return end
+	local steps = math.ceil(distance / 0.18)
+	for i = 1, steps do
+		if not world:fits(high:Lerp(target, i / steps), STAND_HEIGHT, b.radius) then return end
+	end
+	-- Не переносим за парапет в пустоту. Спрыгнуть вручную по-прежнему можно.
+	local landing = world:raycast(target, target - UP * (STAND_HEIGHT / 2 + lift + 0.85))
+	if not landing or landing.normal.Y < 0.7 then return end
+	return {
+		target = target, dir = dir, time = 0, lift = lift, top = top.box, edge = top.position,
+		speed = clamp(b.vel:Dot(dir), 4.8, 11), progress = 0,
+	}
+end
+
+function Player:climb(delta: number, dir: Vector3)
+	local b = self.body
 	self.mantle_wait = max(0, self.mantle_wait - delta)
-	if self.sliding or self.crouching or self.wall.riding or self.utility:holding()
-		or dir == Vector3.zero or b.vel.Y > 5.5 or b.vel.Y < -7 then
-		self.mantle = nil
-		return
-	end
 	local m = self.mantle
-	if not m then
-		if self.mantle_wait > 0 or dir:Dot(rotY(self.yaw).LookVector) < 0.4 then return end
-		local feet = b.pos - UP * (STAND_HEIGHT / 2)
-		local shin = feet + UP * 0.32
-		local face = world:raycast(shin, shin + dir * 0.65)
-		if not face or abs(face.normal.Y) > 0.15 or face.normal:Dot(dir) > -0.65 then return end
-		local ahead = face.position + dir * 0.46
-		local top = world:raycast(ahead + UP * 0.92, ahead)
-		if not top or top.normal.Y < 0.85 then return end
-		local rise = top.position.Y - feet.Y
-		if rise < 0.34 or rise > 1.18 then return end
-		local high = b.pos + UP * (rise + 0.045)
-		local dest = top.position + UP * (STAND_HEIGHT / 2 + 0.045)
-		if not world:fits(high, STAND_HEIGHT, b.radius) or not world:fits(dest, STAND_HEIGHT, b.radius)
-			or not world:fits(high:Lerp(dest, 0.5), STAND_HEIGHT, b.radius) then return end
-		m = {target = dest, dir = dir, time = 0, speed = clamp(b.vel:Dot(dir), 4.8, 10)}
-		self.mantle, self.mantle_wait = m, 0.42
-	end
-	m.time += delta
-	local gap = m.target - b.pos
-	if m.time > 0.39 or gap:Dot(m.dir) < 0.06 or dir:Dot(m.dir) < 0.35 or gap.Magnitude > 2 then
-		self.mantle = nil
+	if self.sliding or self.crouching or self.wall.riding or self.utility:holding()
+		or dir == Vector3.zero or Input.held("crouch") then
+		if m then
+			self.mantle = nil
+			b.vel = Mathx.withY(b.vel, min(b.vel.Y, 0))
+		end
 		return
 	end
-	local lift = clamp(gap.Y / delta, 0, 5.4)
-	b.vel = m.dir * (if gap.Y > 0.12 then 1.4 else m.speed) + UP * lift
+	if not m then
+		if self.mantle_wait > 0 or b.vel.Y > 4.5 or b.vel.Y < -7 or dir:Dot(rotY(self.yaw).LookVector) < 0.4 then return end
+		m = ledge(self, dir)
+		if not m then return end
+		self.mantle = m
+	end
+	local gap = m.target - b.pos
+	local remaining = gap:Dot(m.dir)
+	m.time += delta
+	if m.top.off or m.time > 0.62 or remaining < 0.04 or dir:Dot(m.dir) < 0.35 or gap.Magnitude > 2.6 then
+		self.mantle, self.mantle_wait = nil, 0.08
+		b.vel = Mathx.withY(b.vel, min(b.vel.Y, 0))
+		return
+	end
+
+	-- До кромки идём вперёд, у края подтягиваемся, над ним возвращаем скорость.
+	-- Двигает только World:move, поэтому подвижная преграда всё ещё может остановить нас.
+	local over = smoothstep(0, 0.38, 0.38 - gap.Y)
+	local entry = max(0, (m.edge - b.pos):Dot(m.dir) - b.radius - 0.04)
+	local speed = lerp(clamp(entry * 14, 1.2, m.speed), m.speed, over)
+	local lift = clamp(gap.Y / delta, 0, lerp(4.4, 6.4, smoothstep(0.25, 1.5, m.lift)))
+	m.progress = 0.7 * clamp(1 - gap.Y / m.lift, 0, 1) + 0.3 * (1 - smoothstep(0, 0.75, remaining))
+	b.vel = m.dir * speed + UP * lift
 end
 
 function Player:step(delta: number)
@@ -681,7 +723,7 @@ function Player:step(delta: number)
 	self.model_yaw = Mathx.rotate_toward(self.model_yaw, self.target_yaw, TURN_SPEED * delta)
 	self.model_cf = rotY(self.model_yaw)
 
-	if not body.on_floor and not wall.riding and not utility:pulling() then
+	if not body.on_floor and not wall.riding and not utility:pulling() and not self.mantle then
 		body.vel = Mathx.withY(body.vel, body.vel.Y - GRAVITY * delta)
 	end
 
@@ -731,6 +773,9 @@ function Player:step(delta: number)
 	self.tuck = move_toward(self.tuck, second, delta * 10)
 	self.model.sprint_from = 7.2 * self.perks:more("speed", Perks.STEP.speed)
 	self.model.climbing = self.mantle ~= nil
+	local m = self.mantle
+	self.model.mantleProgress = if m then m.progress else nil
+	self.model.mantleEdge = if m then self.model_cf:VectorToObjectSpace(m.edge - body.pos) else nil
 	self.model:animate(delta, loc, self.lean_x, self.slide_blend, self.air_blend, self.tuck, self.land,
 		self.crouch_blend, wall.blend, wall.side, wall.gap)
 	wall:effects(delta)
@@ -843,7 +888,7 @@ function Player:jump(direction: Vector3)
 	local body = self.body
 	local flat = Vector2.new(body.vel.X, body.vel.Z).Magnitude
 	local from_slide = self.sliding
-	self.mantle = nil
+	self.mantle, self.mantle_wait = nil, 0.15
 	if self.sliding then
 		self:end_slide()
 	end

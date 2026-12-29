@@ -1546,6 +1546,8 @@ function Weapon:pose_arms()
 			model:reach_arm(2, gun.cf:PointToWorldSpace(self.right_pos))
 			return
 		end
+		if self.reload_left <= 0 and self.item.kind ~= "bow" and self.item.kind ~= "katana"
+			and model:brace(parts, self.wall_hand, self.left_pos, self.right_pos) then return end
 		-- бежишь или просто идёшь с пистолетом: он в правой, левая работает при ходьбе
 		local joined = 1 - model.carry
 		if model.carry > 0.03 then
