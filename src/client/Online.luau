@@ -493,6 +493,7 @@ function Online:on_death(victim: number, attacker: number, _at, _from, gun: stri
 			self.levels[attacker], self.levels[victim])
 	end
 	if attacker == self.me and victim ~= self.me then
+		self.ctx.weapon:confirmed_kill(_at, gun)
 		self.ctx.hud:kill_confirm(names[victim] or "enemy", head == true)
 		self.ctx.player:collect_skull(1)
 	end

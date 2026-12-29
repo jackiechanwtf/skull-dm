@@ -807,13 +807,24 @@ function Guns.attach(parts, gun: string, equipped)
 	end
 
 	-- прицел: у пулемёта стоит на крышке и ездит с ней, у дигла на планке ствола
-	if equipped.grip=="wrap" and node then
- local blade=gun=="katana"
- for i=0,3 do
- local size=if blade then V(.043,.047,.013) else V(.079,.012,.075)
- local pos=if blade then V(0,0,.03+i*.031) else V(0,-.038-i*.018,.026)
- add(node,size,pos,if i==0 then C(.97,.65,.16) else C(.15,.16,.17),"mod")
- end end
+	if equipped.grip == "wrap" then
+		local function band(parent, center, size, angle)
+			for i = -1, 1 do
+				local ring = add(parent, size, center, if i == 1 then TAPE else RUBBER, "mod")
+				ring.cf *= Mathx.rotX(angle) * CFrame.new(0, i * .019, 0)
+			end
+		end
+		if gun == "katana" then
+			band(node, V(0,0,.063), V(.044,.014,.047), math.pi/2)
+		elseif gun == "bow" then
+			band(node, Vector3.zero, V(.05,.014,.056), 0)
+		elseif parts.guns and parts.grip then
+			for _, side in parts.guns do band(side, parts.grip, V(.055,.014,.069), -.2) end
+		else
+			local center = if gun == "revolver" then V(0,-.106,.084) else parts.right_rest or Guns.RIGHT_HAND
+			band(node, center, V(.061,.014,.078), -.28)
+		end
+	end
  if gun=="revolver" and require(script.Parent.Config).values.volt then
  add(node,V(.081,.046,.172),V(0,.05,-.161),C(.075,.13,.24),"glass")
  for _,side in {-1,1} do
@@ -834,14 +845,15 @@ function Guns.attach(parts, gun: string, equipped)
 			top = V(0, 0.109, -0.13)
 		end
 		if sight == "reddot" then
-			add(parent, V(0.044, 0.014, 0.075), top + V(0, 0.007, 0), BLACKOUT)
+			add(parent, V(.061,.016,.083), top + V(0,.004,0), BLACKOUT)
+			add(parent, V(.052,.007,.063), top + V(0,.014,0), RUBBER, "mod")
 			for _, x in { -0.026, 0.026 } do
 				add(parent, V(0.008, 0.052, 0.018), top + V(x, 0.038, -0.02), BLACKOUT)
 			end
 			add(parent, V(0.06, 0.01, 0.018), top + V(0, 0.068, -0.02), BLACKOUT, "accent")
 			local lens = add(parent, V(0.044, 0.044, 0.004), top + V(0, 0.04, -0.02), C(0.5, 0.75, 0.9), "glass")
-			lens.alpha = 0.75
-			neon(parent, V(0.0022, 0.0022, 0.002), top + V(0, 0.04, -0.016), RED)
+			lens.alpha = 0.88
+			neon(parent, V(.0016,.0016,.002), top + V(0, 0.04, -0.016), RED)
 		else
 			local mid = top + V(0, 0.052, -0.01)
 			for _, z in { -0.05, 0.05 } do
@@ -861,15 +873,15 @@ function Guns.attach(parts, gun: string, equipped)
 		local length = 0.0
 		if muzzle == "comp" then
 			length = 0.1
-			add(node, V(0.072, 0.066, 0.096), tip + V(0, 0, -0.05), BLACKOUT, "accent")
+			add(node, V(.061,.059,.101), tip + V(0,0,-.048), BLACKOUT, "accent")
 			for _, z in { -0.03, -0.062 } do
-				add(node, V(0.076, 0.012, 0.012), tip + V(0, 0.034, z), RUBBER, "mod")
+				add(node, V(.064,.008,.014), tip + V(0,.028,z), RUBBER, "mod")
 			end
 		elseif muzzle == "silencer" then
 			length = 0.27
-			add(node, V(0.07, 0.07, 0.25), tip + V(0, 0, -0.13), BLACKOUT, "mod")
+			add(node, V(.059,.059,.27), tip + V(0,0,-.131), BLACKOUT, "mod")
 			for _, z in { -0.03, -0.23 } do
-				add(node, V(0.078, 0.078, 0.02), tip + V(0, 0, z), RUBBER, "mod")
+				add(node, V(.064,.064,.017), tip + V(0, 0, z), RUBBER, "mod")
 			end
 		elseif muzzle == "longbarrel" then
 			-- тот же ствол, только длиннее: мушка и дульный срез уезжают на новый конец
@@ -887,8 +899,8 @@ function Guns.attach(parts, gun: string, equipped)
 			add(node, V(thick * 1.3, thick * 1.3, 0.022), V(0, tip.Y, from - 0.03), BLACKOUT, "accent")
 		elseif muzzle == "choke" then
 			length = 0.085
-			add(node, V(0.098, 0.098, 0.05), tip + V(0, 0, -0.026), TAPE, "accent")
-			add(node, V(0.11, 0.11, 0.022), tip + V(0, 0, -0.064), BLACKOUT, "accent")
+			add(node, V(.079,.079,.062), tip + V(0,0,-.028), RUBBER, "accent")
+			add(node, V(.086,.086,.026), tip + V(0,0,-.071), BLACKOUT, "accent")
 		end
 		parts.muzzle = parts.base.muzzle + V(0, 0, -length)
 	end

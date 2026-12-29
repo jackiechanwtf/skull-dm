@@ -452,7 +452,7 @@ function Weapon:camera_cframe(pivot_cf: CFrame?): CFrame
 end
 
 -- Прицеливание от первого лица: перед самой отрисовкой ствол ставится у глаза, линией прицела
--- точно в центр экрана. view: камера в метрах, root: где стоит персонаж в этом кадре
+-- Keep the sight below the screen reticle in first person.
 function Weapon:view_model(view: CFrame, root: CFrame)
 	local player = self.player
 	local model = player.model
@@ -489,8 +489,8 @@ function Weapon:view_model(view: CFrame, root: CFrame)
 	local distance = if optic then line.far else line.near
 	-- отдача бьёт назад и чуть задирает ствол вокруг линии прицела: точка прицела остаётся в центре
 	local feel = FEEL[item.kind] or FEEL.rifle
-	local held = CFrame.new(0, 0, -distance + feel.back * 0.45 * self.gun_kick + 0.07 * self.sg_kick)
-		* CFrame.Angles(feel.up * 0.1 * self.gun_kick + 0.05 * self.sg_kick, 0, 0) * CFrame.new(-point)
+	local held = CFrame.new(0, -(.045 + .075 * distance), -distance + feel.back * .18 * self.gun_kick + .025 * self.sg_kick)
+		* CFrame.Angles(feel.up * .025 * self.gun_kick + .012 * self.sg_kick, 0, 0) * CFrame.new(-point)
 	-- на перезарядке и при доставании ствол опускается вбок: видно, что с ним делают
 	local away = max(self.reload_blend, if self.equip_left > 0 then self.equip_left / item.equip_time else 0)
 	if away > 0 then
@@ -505,7 +505,7 @@ end
 function Weapon:rig_cframe(): CFrame
 	local values = Config.values
 	local base = self:pivot()
-	local offset = self:clear_side(values.cam_side * values.cam_shoulder, base)
+	local offset = self:clear_side(values.cam_side * values.cam_shoulder * (self.frameScale or 1), base)
 	local origin = base * CFrame.new(offset, values.cam_height, 0)
 	local length = values.cam_distance
 	local hit = self.player.world:raycast(origin.Position, origin.Position - base.LookVector * length)
@@ -1114,7 +1114,7 @@ function Weapon:shake_camera(delta: number)
 	end
 	local pivot_cf = self:pivot()
 	self.arm = V(
-		self:clear_side(shoulder * (1 - 0.12 * self.third_aim) + lean_x * 1.5 + side * 0.02 * bob + 0.35 * self.reload_blend, pivot_cf),
+		self:clear_side(shoulder * (self.frameScale or 1) * (1 - 0.12 * self.third_aim) + lean_x * 1.5 + side * 0.02 * bob + 0.35 * self.reload_blend, pivot_cf),
 		-dip * 0.032 * bob - player.land * 0.8 + values.cam_height + THIRD_AIM_LIFT * self.third_aim,
 		0)
 	-- кронштейн камеры: ближе, если сзади стена
@@ -1125,19 +1125,19 @@ function Weapon:shake_camera(delta: number)
 		length = max(hit.distance - 0.2, 0.3)
 	end
 	self.arm_length = length
-	local power = SHAKE_POWER * values.shake
+	local power = SHAKE_POWER * values.shake * lerp(.58, .08, self.ads_k)
 	local s = self.shake * power
-	self.cam_fov = self.fov + self.punch * 1.5 * power - 4 * self.reload_blend
+	self.cam_fov = self.fov + self.punch * .45 * power - 4 * self.reload_blend
 	local blend = self.reload_blend
 	local sway = sin(self.reload_t * TAU * 1.5) * blend
-	local kick = self.cam_kick * 0.6
+	local kick = self.cam_kick * (.35 * (1 - self.fp))
 	-- от стрельбы только лёгкий крен: вверх и вбок камера не трясётся, прицел не прыгает
 	self.cam_rot = euler(
 		rad(kick.X - 0.8 * blend + 0.2 * sway),
 		rad(kick.Y + 0.35 * sway),
 		rad((self.roll * 0.45 + randf_range(-0.12, 0.12) * s) * power - lean * LEAN_ROLL + slide * SLIDE_ROLL * (1 - self.ads_k)
 			+ wall.side * wall.blend * WALL_ROLL
-			+ side * 0.3 * bob + kick.Z + 1.5 * blend + 0.5 * sway))
+			+ side * 0.3 * bob * (1 - self.fp) + kick.Z + 1.5 * blend + 0.5 * sway))
 end
 
 -- Зелье щита
@@ -1918,24 +1918,25 @@ function Weapon:eject(size: number, ring: boolean)
 end
 
 -- Разброс от бедра у неточных пушек, градусы: по нему летит пуля и расходится перекрестие
-function Weapon:hip_angle(): number
-	local spec = self.specs[self.item.kind]
-	if not spec or spec.hip <= 0 or self.ads >= 1 then
-		return 0
-	end
-	-- от бедра пули уходят мимо с первой же: вплотную ещё попадёшь, дальше только из прицела.
-	-- Долгая очередь расходится ещё сильнее; пока вскидываешь, разброс сходится вместе со стволом
-	local bloom = if spec.auto then 1 + clamp((self.shots - 3) * 0.05, 0, 0.4) else 1
-	return spec.hip * spec.hip_spread * bloom * (1 - self.ads_k) * self.player.perks:less("accuracy", Perks.STEP.accuracy)
+local function movement(weapon)
+	return clamp(Mathx.flat(weapon.player.body.real).Magnitude / 6, 0, 1)
 end
 
--- Стрельба
+function Weapon:hip_angle(): number
+	local spec = self.specs[self.item.kind]
+	if not spec or spec.hip <= 0 then return 0 end
+	local bloom = if spec.auto then 1 + clamp((self.shots - 3) * .03, 0, .22) else 1
+	local hip = spec.hip * spec.hip_spread * bloom * (.32 + .09 * movement(self))
+	local aimed = if spec.auto then .075 else .025
+	return lerp(hip, aimed, self.ads_k) * self.player.perks:less("accuracy", Perks.STEP.accuracy)
+end
+
 function Weapon:spread(): number
 	local spec = self.specs[self.item.kind]
 	if not spec or spec.fire ~= "pellets" then
 		spec = self.specs.shotgun
 	end
-	return lerp(spec.pellet_spread * spec.hip_spread, spec.pellet_spread_aim, self.ads_k) * spec.spread
+	return lerp(spec.pellet_spread * spec.hip_spread * (.82 + .1 * movement(self)), spec.pellet_spread_aim * .9, self.ads_k) * spec.spread
 		* self.player.perks:less("accuracy", Perks.STEP.accuracy)
 end
 
@@ -2086,7 +2087,7 @@ function Weapon:recoil(id: string, spec)
 	local weight = spec.weight
 	local kick = self:next_kick(id) * spec.kick
 	-- вскинутое оружие держится крепче
-	local steady = lerp(1, 0.8, self.ads_k)
+	local steady = lerp(.54 + .10 * movement(self), .38, self.ads_k)
 	kick = Vector2.new(kick.X * spec.recoil_x * steady, kick.Y * spec.recoil_y * steady)
 	self.pending += Vector2.new(rad(kick.X), rad(kick.Y))
 	self.settle_after = if spec.auto then SETTLE_AFTER else 0
@@ -2301,8 +2302,8 @@ function Weapon:shoot_pellets()
 		local at = self:gun():world(player:model_world()) * CFrame.new(self.item.parts.port)
 		Fx.drop(V(0.05, 0.05, 0.11), at, out, C(0.8, 0.1, 0.08), false, 2.5, self.shell_audio)
 	end
-	local kick_now = spec.pellet_kick * player.perks:less("recoil", Perks.STEP.recoil) * spec.recoil_y * lerp(1, 0.8, self.ads_k)
-	self.pending += Vector2.new(rad(randf_range(-0.8, 0.8) * spec.recoil_x), rad(kick_now))
+	local kick_now = spec.pellet_kick * player.perks:less("recoil", Perks.STEP.recoil) * spec.recoil_y * lerp(.58 + .08 * movement(self), .4, self.ads_k)
+	self.pending += Vector2.new(rad(randf_range(-.32, .32) * spec.recoil_x), rad(kick_now))
 	self.recover += rad(kick_now * 0.75)
 	self.settle_after = 0
 	self.shake = 1.9 * min(force, 1.3)
@@ -2528,6 +2529,16 @@ function Weapon:blast_felt(at: Vector3, radius: number, own: boolean)
 end
 
 -- Урон, нарастающий звук и разлёт при смерти
+function Weapon:confirmed_kill(pos, gun, point, heavy)
+	if heavy == nil then heavy = Arsenal.is_heavy(gun) end
+	self.combo_left = 0
+	self.hit_kill, self.hit_time = true, 0.25
+	self.kill_audio.stream = pick(self.kill_sounds)
+	self.kill_audio.pitch_scale = if heavy then randf_range(0.82, 0.9) else randf_range(0.92, 1.05)
+	self.kill_audio:play()
+	if pos then self:burst(pos, point or pos + V(0, 0.45, 0), if heavy then GIBS * 2 else GIBS, if heavy then 1.7 else 1.0) end
+end
+
 function Weapon:hit(target, damage: number, head: boolean, point: Vector3, heavy: boolean)
 	if target.hp <= 0 then
 		return
@@ -2576,11 +2587,7 @@ function Weapon:hit(target, damage: number, head: boolean, point: Vector3, heavy
 		self:shatter(point)
 	end
 	if self.hit_kill then
-		self.combo_left = 0
-		self.kill_audio.stream = pick(self.kill_sounds)
-		self.kill_audio.pitch_scale = if heavy then randf_range(0.82, 0.9) else randf_range(0.92, 1.05)
-		self.kill_audio:play()
-		self:burst(target.pos, point, if heavy then GIBS * 2 else GIBS, if heavy then 1.7 else 1.0)
+		self:confirmed_kill(target.pos, self.item.kind, point, heavy)
 	elseif broke then
 		-- крак слышно сам по себе
 	elseif had_shield then

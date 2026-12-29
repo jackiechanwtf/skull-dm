@@ -166,6 +166,7 @@ return function(Menu, kit)
 	function Menu:closet_view(): (CFrame?, number?)
 		local name, edge
 		if self.page == "cases" then
+			if not (self.case and (self.case.peek or self.case.state == "done")) then return nil, nil end
 			name, edge = "cases", CASE_PANEL
 		elseif self.page=="shop" and self.closet=="character" then
  name,edge="cases",514
@@ -888,13 +889,44 @@ local function rank(i: number): number
  self:button(pane,24,267,530,56,"CONTINUE",function() case.reveal=nil self:rebuild() end,19)
  return
  end
- local panel = frame(screen, 40, floor((self.h - 648) / 2) + 28, 720, 592, PANEL, 0.16)
+		local inspecting = case.peek ~= nil or case.state == "done"
+		local center = floor((self.w - 936) / 2)
+		local x = if inspecting then 40 else center + 216
+		local y0 = floor((self.h - 592) / 2)
+		local panel = frame(screen, x, y0, 720, 592, PANEL, .04)
+		if self.caseX and self.caseX ~= x then
+			panel.Position = UDim2.fromOffset(self.caseX, y0)
+			game:GetService("TweenService"):Create(panel, TweenInfo.new(.23, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+				{Position = UDim2.fromOffset(x, y0)}):Play()
+		end
+		self.caseX = x
+		if not inspecting then
+			local rail = frame(screen, center, y0, 208, 592, PANEL, .04)
+			rail.Active = true
+			Theme.glass(rail, 22)
+			title(rail, "CASES", 28, 19, 16, 170, 44)
+			self:button(rail, 12, 78, 184, 54, Cases.NAME, function()
+				if not busy then case.filter = nil self:rebuild() end
+			end, 17, "center", true)
+			label(rail, "FILTER CONTENTS", 12, MUTED, 22, 166, 160, 24)
+			local function filter(n, text, id)
+				self:button(rail, 12, 200 + n*48, 184, 41, text, function()
+					if not busy then case.filter = id self:rebuild() end
+				end, 15, "left", case.filter == id)
+			end
+			filter(0, "All skins", nil)
+			for n, tier in Cases.ODDS do filter(n, tier.title, tier.id) end
+			filter(4, "Owned", "owned")
+			filter(5, "Not owned", "missing")
+			skull_icon(rail, 36, 540, 1.2)
+			bold(label(rail, tostring(Cases.PRICE).." / case", 17, WHITE, 60, 522, 133, 36))
+		end
 		panel.Active = true
 		Theme.glass(panel, 22)
 		self:mountBack(panel)
 		local unusual = Cases.style("unusual")
 		local gap = if Input.touch then 24 else 0
-		title(panel, "CASES", 32, 24 + gap, 15, 180, 46)
+		title(panel, Cases.NAME, 28, 24 + gap, 15, 202, 46)
 		
 		-- банк
 		local bank = frame(panel, 394, 10, 178, 56, Theme.Raised, 0.12)
@@ -913,121 +945,129 @@ local function rank(i: number): number
 			self:rebuild()
 		end, 15, "center", case.odds)
 		-- лента
-		local reel = frame(panel, 20, 80, REEL_W, CARD_H + 14, Theme.Raised, 0.22)
-		reel.ClipsDescendants = true
-		corner(reel, 14)
-		local strip = reel
-		local drops = case.reel
-		if drops then
-			strip = frame(reel, floor(-case.at), 0, REEL_COUNT * STEP, CARD_H + 14)
-			case.strip = strip
-		else
-			-- витрина: несколько наборов из кейса
-			drops = {}
-			for _, wanted in SHOWCASE do
-				for i, look in Skins.CHARACTERS do
-					if look.name == wanted then
-						table.insert(drops, { index = i, rarity = look.case })
-					end
-				end
-			end
-			case.strip = nil
-		end
-		case.drops, case.windows = drops, {}
-		for i, drop in drops do
-			case.windows[i] = reel_card(strip, i, drop)
-		end
-		if case.reel then
-			self:reel_pictures()
-			frame(reel, REEL_W/2-1, 0, 2, CARD_H+14, Theme.Gold).ZIndex = 4
-			local marker = frame(reel, REEL_W / 2 - 6, -6, 12, 12, Theme.Gold)
-			marker.Rotation = 45
-			marker.ZIndex = 4
-		else
-			for i, drop in drops do
-				self.previews:reel(case.windows[i], drop.index, 0, 0, CARD_W - 8, 104, backdrop(drop.rarity))
-			end
-		end
-
-		-- что выпало
-		local y = 248
-		local result = frame(panel, 20, y, REEL_W, 72, Theme.Raised, 0.12)
-		corner(result, 14)
-		if case.state == "done" then
-			local index = case.index
-			local look = Skins.CHARACTERS[index]
-			local style = Cases.style(case.rarity)
-			local duplicate = case.before[Skins.key("character", index)] == true
-			self.previews:set(result, index, 6, 4, 56, 64, backdrop(case.rarity))
-			local left = 72
-			local hat = look.items.head
-			if case.effect then
-				self.previews:unusual(result, hat, case.effect, 66, 4, 64, 64, backdrop("unusual"))
-				left = 140
-			end
-			bold(label(result, `{style.title}: {look.name} set`, 19, style.color, left, 6, 360, 24))
-			local note
-			if case.effect then
-				bold(label(result, `UNUSUAL {unusual_name(hat, case.effect)}`, 13, unusual.color, left, 30, 372, 18))
-				note = if duplicate then `You had the set: +{case.refund} skulls back` else "Set and unusual hat are yours"
+		local y = 80
+		if busy or case.state == "done" then
+			local reel = frame(panel, 20, 80, REEL_W, CARD_H + 14, Theme.Raised, 0.22)
+			reel.ClipsDescendants = true
+			corner(reel, 14)
+			local strip = reel
+			local drops = case.reel
+			if drops then
+				strip = frame(reel, floor(-case.at), 0, REEL_COUNT * STEP, CARD_H + 14)
+				case.strip = strip
 			else
-				note = if duplicate then `You already had it: +{case.refund} skulls back`
-					else "All 7 parts are yours: wear the set or mix them"
-			end
-			label(result, note, 13, if duplicate then MUTED else GOOD, left, 49, 380, 18)
-			local worn = Skins.outfit(Config.values.skin, Skins.wear())
-			local on = Config.values.skin == index and worn.head == hat and worn.top == look.items.top
-				and (case.effect == nil or worn.effect == case.effect)
-			self:button(result, REEL_W - 148, 14, 134, 44, if on then "EQUIPPED" else "EQUIP", function()
-				if not on then
-					self:wear_skin("character", index)
-					if case.effect then
-						self:wear_unusual(hat, case.effect)
+				-- витрина: несколько наборов из кейса
+				drops = {}
+				for _, wanted in SHOWCASE do
+					for i, look in Skins.CHARACTERS do
+						if look.name == wanted then
+							table.insert(drops, { index = i, rarity = look.case })
+						end
 					end
-					self:preview_skin()
-					self:rebuild()
 				end
-			end, 20, "center", not on)
-		else
-			local text = if case.error then case.error elseif busy then (if case.amount > 1 then `Opening   {#case.results} / {case.amount}` else "Opening…") elseif case.refused then `You need {(case.amount or 1) * Cases.PRICE} skulls to open this selection`
-				elseif case.peek then `{Skins.CHARACTERS[case.peek].name}: {Skins.CHARACTERS[case.peek].about}`
-				else "Tap a set below to see it on you"
-			bold(label(result, text, 18, if case.refused then BAD elseif busy then ACCENT else TEXT, 16, 0, REEL_W - 32, 72, "center")).TextWrapped = true
+				case.strip = nil
+			end
+			case.drops, case.windows = drops, {}
+			for i, drop in drops do
+				case.windows[i] = reel_card(strip, i, drop)
+			end
+			if case.reel then
+				self:reel_pictures()
+				frame(reel, REEL_W/2-1, 0, 2, CARD_H+14, Theme.Gold).ZIndex = 4
+				local marker = frame(reel, REEL_W / 2 - 6, -6, 12, 12, Theme.Gold)
+				marker.Rotation = 45
+				marker.ZIndex = 4
+			else
+				for i, drop in drops do
+					self.previews:reel(case.windows[i], drop.index, 0, 0, CARD_W - 8, 104, backdrop(drop.rarity))
+				end
+			end
+
+			-- что выпало
+			y = 248
+			local result = frame(panel, 20, y, REEL_W, 72, Theme.Raised, 0.12)
+			corner(result, 14)
+			if case.state == "done" then
+				local index = case.index
+				local look = Skins.CHARACTERS[index]
+				local style = Cases.style(case.rarity)
+				local duplicate = case.before[Skins.key("character", index)] == true
+				self.previews:set(result, index, 6, 4, 56, 64, backdrop(case.rarity))
+				local left = 72
+				local hat = look.items.head
+				if case.effect then
+					self.previews:unusual(result, hat, case.effect, 66, 4, 64, 64, backdrop("unusual"))
+					left = 140
+				end
+				bold(label(result, `{style.title}: {look.name} set`, 19, style.color, left, 6, 360, 24))
+				local note
+				if case.effect then
+					bold(label(result, `UNUSUAL {unusual_name(hat, case.effect)}`, 13, unusual.color, left, 30, 372, 18))
+					note = if duplicate then `You had the set: +{case.refund} skulls back` else "Set and unusual hat are yours"
+				else
+					note = if duplicate then `You already had it: +{case.refund} skulls back`
+						else "All 7 parts are yours: wear the set or mix them"
+				end
+				label(result, note, 13, if duplicate then MUTED else GOOD, left, 49, 380, 18)
+				local worn = Skins.outfit(Config.values.skin, Skins.wear())
+				local on = Config.values.skin == index and worn.head == hat and worn.top == look.items.top
+					and (case.effect == nil or worn.effect == case.effect)
+				self:button(result, REEL_W - 148, 14, 134, 44, if on then "EQUIPPED" else "EQUIP", function()
+					if not on then
+						self:wear_skin("character", index)
+						if case.effect then
+							self:wear_unusual(hat, case.effect)
+						end
+						self:preview_skin()
+						self:rebuild()
+					end
+				end, 20, "center", not on)
+			else
+				local text = if case.amount > 1 then "Opening   "..#case.results.." / "..case.amount else "Opening..."
+				bold(label(result, text, 18, ACCENT, 16, 0, REEL_W - 32, 72, "center")).TextWrapped = true
+			end
+
+			y = 328
+		elseif case.error or case.refused or case.peek then
+			local message = case.error or (if case.refused then "Not enough skulls" else Skins.CHARACTERS[case.peek].name .. "   /   Drag to rotate")
+			label(panel, message, 16, if case.refused or case.error then BAD else TEXT, 24, y, 664, 28)
+			y += 34
 		end
 
-		-- что внутри: все наборы кейса, их шансы и что уже есть
-		y = 328
 		local owned = if busy then case.before else profile.skins
-		local inside = {}
-		for _, entry in Cases.ODDS do
-			for _, i in Cases.pool(entry.id) do
-				table.insert(inside, { index = i, odds = entry, chance = entry.chance / #Cases.pool(entry.id) })
+		local inside, have, total = {}, 0, 0
+		for _, tier in Cases.ODDS do
+			local pool = Cases.pool(tier.id)
+			for _, i in pool do
+				local mine = Skins.owns_set(owned, i)
+				total += 1
+				if mine then have += 1 end
+				if not case.filter or case.filter == tier.id or (case.filter == "owned" and mine)
+					or (case.filter == "missing" and not mine) then
+					table.insert(inside, {index=i, tier=tier, mine=mine, chance=tier.chance/#pool})
+				end
 			end
 		end
-		local have = 0
+		bold(label(panel, "Collection    "..have.." / "..total, 14, ACCENT, 24, y, 238, 20))
+		local compact = y > 200
+		local step = if compact then 100 else 162
+		local grid = self:card_list(panel, "case/"..(case.filter or "all")..tostring(compact), 20, y+26, 675, 430-y, ceil(#inside/5)*step)
+		if #inside == 0 then label(grid,"No matching sets",16,MUTED,0,20,670,30,"center") end
 		for n, entry in inside do
 			local i = entry.index
-			local mine = Skins.owns_set(owned, i)
-			if mine then
-				have += 1
-			end
-			local col, row = (n - 1) % 7, (n - 1) // 7
-			local chosen = case.peek == i and case.state == "idle"
-			local tile = self:button(panel, 20 + col * 98, y + 26 + row * 50, 92, 45, "", function()
-				if busy then
-					return
-				end
-				self.case = { state = "idle", peek = i, amount = case.amount, odds = case.odds }
+			local chosen = case.peek == i
+			local tile = self:button(grid, (n-1)%5*135, (n-1)//5*step, 128, step-6, "", function()
+				if busy then return end
+				self.case = {state="idle", peek=if chosen then nil else i, amount=case.amount, odds=case.odds, filter=case.filter}
 				self:preview_skin()
 				self:rebuild()
 			end, 14, "left", chosen)
-			local name = bold(label(tile, Skins.CHARACTERS[i].name, 12, WHITE, 3, 4, 86, 17, "center"))
+			self.previews:set(tile, i, 4, 4, 120, step-51, backdrop(entry.tier.id))
+			local name = bold(label(tile, Skins.CHARACTERS[i].name, 14, WHITE, 4, step-46, 120, 20, "center"))
 			name.TextTruncate = Enum.TextTruncate.AtEnd
-			bold(label(tile, if case.odds then string.format("%.2f%%", entry.chance) elseif mine then "Owned" else entry.odds.title, 11,
-				if chosen then Theme.Highlight elseif mine then GOOD else entry.odds.color, 3, 23, 86, 14, "center"))
-			
+			bold(label(tile, if case.odds then string.format("%.2f%%",entry.chance) elseif entry.mine then "Owned" else entry.tier.title,
+				11, if entry.mine then GOOD else entry.tier.color, 4, step-25, 120, 14, "center"))
 		end
-		bold(label(panel, `Collection    {have} / {#inside}`, 14, ACCENT, 24, y, 238, 20))
 		if case.odds then
 			for i, entry in Cases.ODDS do
 				label(panel, `{entry.title} {entry.chance}%`, 13, TEXT, 278 + (i - 1) * 140, y, 140, 20)

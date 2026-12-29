@@ -8,6 +8,7 @@ C.DEFAULTS = {
 	crosshair = 1, -- номер в C.CROSSHAIRS
 	outline = 1, -- номер в C.OUTLINES
 	fov = 80.0,
+	aspect = 0,
 	shake = 1.0, -- тряска экрана
 	cam_distance = 2.1,
 	cam_side = 0.9,

@@ -277,7 +277,7 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 	local red = if blocked then Theme.Critical else Theme.Hot
 	local color = if blocked then red else Config.crosshair
 	if weapon.item.kind == "potion" then
-		c:circle(0, 0, 3, Config.crosshair)
+		c:circle(0, 0, if weapon:drinking() then 1.65 else 3, Config.crosshair)
 		return
 	end
 	local spec = weapon:spec()
@@ -285,7 +285,10 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 	local first = weapon.fp > 0.6
 	-- метка прицела появляется, когда ствол уже вскинут
 	local optic = if (first or weapon.ads > 0.8) and spec then spec.sight else nil
-	if not player.sprinting then
+	if weapon.reload_left > 0 then
+		c:actionRing(weapon.reload_t, Color3.fromRGB(255, 242, 207))
+		c:circle(0, 0, 1.65, color)
+	elseif not player.sprinting then
 		if Config.values.cross_unified then
    local gap=Config.values.cross_gap
    if Config.values.cross_dynamic then
@@ -341,9 +344,6 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 		end
 		if blocked then obstruction(c, camera, info.point, self.staminaY) end
 	end
-	if weapon.reload_left > 0 then
-		c:arc(0, 0, 22, -PI / 2, -PI / 2 + TAU * weapon.reload_t, 48, WHITE, 0.85, 3)
-	end
 	-- дуга под прицелом: натяжение лука, заряд рельсы, раскрутка стволов
 	local amount, full = 0, C(1.0, 0.85, 0.3)
 	if spec and spec.trigger == "draw" then
@@ -374,11 +374,9 @@ end
 function Hud:potion_status(g)
 	local weapon = self.weapon
 	local player = weapon.player
-	local x, y = g.w * 0.5, g.h * 0.5
 	if weapon:drinking() then
 		local done = 1 - weapon.drink_left / Weapon.DRINK_TIME
-		g:arc(x, y, 26, 0, TAU, 36, BLACK, 0.45, 6)
-		g:arc(x, y, 26, -PI / 2, -PI / 2 + TAU * done, 36, C(0.3, 0.75, 1.0), 1, 4)
+		self.cross:actionRing(done, C(.38,.82,1))
 		centered(g, "Drinking shield", self.feedbackY, 16, C(0.75, 0.92, 1.0))
 	elseif weapon.full_hint > 0 and weapon.item.kind == "potion" and player.shield >= player:max_shield() then
 		centered(g, "Shield is already full", self.feedbackY, 17, WHITE, min(weapon.full_hint * 2, 1))
@@ -854,7 +852,7 @@ function Hud:killfeed(g, delta: number, top: number, sideWidth: number, hidden: 
 	end
 	if hidden then return end
 	local touch = self:fingers()
-	local y = if touch then self.vitalY + VITAL_H + 32 else top + 14
+	local y = if touch then top + 84 else top + 14
 	local bottom = if touch then g.h - 366 else g.h
 	local rows = max(0, floor((bottom - y) / 36))
 	for i, line in self.kills do
@@ -867,7 +865,7 @@ function Hud:killfeed(g, delta: number, top: number, sideWidth: number, hidden: 
 		local left_w = min(text_width(line.killer, 15) + 10, room / 2)
 		local right_w = min(text_width(line.victim, 15) + 10, room - left_w)
 		local width = fixed + left_w + right_w
-		local x = 20 - slide
+		local x = g.w - width - 20 + slide
 		g:rect(x, y, width, 26, Theme.Navy, 0.73 * alpha, "feed")
 		g:text(x + 12, y + 18, line.killer, 15, if line.mine then Theme.Highlight else WHITE, alpha,
 			"left", left_w, 0, Theme.Bold, true)

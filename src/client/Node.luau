@@ -52,28 +52,36 @@ function Node:destroy()
 end
 
 -- Где узел в мире, если корень стоит в root
+local function transform(node, root)
+	if not node then return root, Vector3.one end
+	local cf, scale = transform(node.parent, root)
+	local localCF = node.cf
+	local pose = if scale == Vector3.one then cf * localCF else cf * (localCF.Rotation + localCF.Position * scale)
+	return pose, if node.scale then scale * node.scale else scale
+end
+
 function Node:world(root: CFrame): CFrame
-	local chain = {}
-	local node = self
-	while node do
-		table.insert(chain, node)
-		node = node.parent
-	end
-	local cf = root
-	local scale = Vector3.one
-	for i = #chain, 1, -1 do
-		local n = chain[i]
-		cf = cf * (n.cf.Rotation + n.cf.Position * scale)
-		if n.scale then
-			scale *= n.scale
-		end
-	end
+	local cf = transform(self, root)
 	return cf
 end
 
 -- Обходит все блоки: fn(node, мировой CFrame, масштаб, виден ли)
-function Node:walk(parent_cf: CFrame, scale: Vector3, shown: boolean, fn)
-	local cf = parent_cf * (self.cf.Rotation + self.cf.Position * scale)
+local function hideBranch(node)
+	if not node.rendered then return end
+	node.rendered = false
+	if node.part then
+		node.part.Transparency = 1
+		node.drawn.alpha = 1
+	end
+	for _, child in node.children do hideBranch(child) end
+end
+
+function Node:walk(parent_cf: CFrame, scale: Vector3, shown: boolean, fn, rendering: boolean?)
+	if rendering then
+		if not self.visible then hideBranch(self) return end
+		self.rendered = true
+	end
+	local cf = if scale == Vector3.one then parent_cf * self.cf else parent_cf * (self.cf.Rotation + self.cf.Position * scale)
 	local visible = shown and self.visible
 	if self.size then
 		fn(self, cf, scale, visible)
@@ -81,7 +89,7 @@ function Node:walk(parent_cf: CFrame, scale: Vector3, shown: boolean, fn)
 	if #self.children > 0 then
 		local inner = if self.scale then scale * self.scale else scale
 		for _, child in self.children do
-			child:walk(cf, inner, visible, fn)
+			child:walk(cf, inner, visible, fn, rendering)
 		end
 	end
 end
@@ -101,7 +109,7 @@ local function makePart(node, folder)
 	return part
 end
 
-local parts, frames = {}, {}
+local parts, frames = table.create(128), table.create(128)
 
 -- Ставит все части модели на место
 function Node:render(root: CFrame, folder: Instance)
@@ -142,7 +150,7 @@ function Node:render(root: CFrame, folder: Instance)
 		end
 		table.insert(parts, part)
 		table.insert(frames, Mathx.studs(cf))
-	end)
+	end, true)
 	if #parts > 0 then
 		workspace:BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged)
 	end
