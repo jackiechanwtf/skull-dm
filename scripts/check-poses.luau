@@ -13,7 +13,7 @@ local player = {
 }
 local spec = {fov=50}
 local weapon=setmetatable({
-	player=player,specs={rifle=spec},item={kind="rifle"},lobby="",ads_k=1,
+	player=player,specs={rifle=spec},item={kind="rifle"},lobby="",ads_k=1,cameraAim=1,cameraSpeed=0,
 	walk=0,fov_wide=80,side_now=.9,reload_blend=0,reload_t=0,
 	cam_kick=V.zero,shake=0,punch=0,roll=0,
 },Weapon)
@@ -24,11 +24,11 @@ for _,side in {-1,1} do
 	local camera=weapon:camera_cframe()
 	assert(math.abs(camera.X*side-.774)<.001 and math.abs(camera.Z-1.386)<.001 and math.abs(camera.Y-.725)<.001)
 	assert(camera.LookVector:Dot(V.new(0,0,-1))>.999)
-	weapon.ads_k=0
+	weapon.ads_k,weapon.cameraAim=0,0
 	weapon:shake_camera(1/60)
 	local hip=weapon:camera_cframe()
 	assert(math.abs(hip.X*side-.9)<.001 and math.abs(hip.Z-2.1)<.001)
-	weapon.ads_k=1
+	weapon.ads_k,weapon.cameraAim=1,1
 	player.world:add(CF.new(.75*side,.7,0),V.new(.1,2,3))
 	player.world:add(CF.new(0,.7,1.1),V.new(3,2,.1))
 	weapon:shake_camera(1/60)
@@ -43,6 +43,39 @@ spec.sight=nil
 values.aim_view=1
 weapon:shake_camera(1/60)
 assert(weapon.fp==1)
+values.aim_view=2
+for _,fps in {30,60,120} do
+	weapon.ads_k,weapon.cameraAim,weapon.cameraSpeed=0,0,0
+	weapon:shake_camera(1/fps)
+	for _,target in {1,0} do
+		weapon.ads_k=target
+		for i=1,fps do
+			local old=weapon:camera_cframe()
+			local fov=weapon.cam_fov
+			local previous=weapon.cameraAim
+			weapon:shake_camera(1/fps)
+			assert(math.abs(target-weapon.cameraAim)<=math.abs(target-previous))
+			local nextView=weapon:camera_cframe()
+			local pivot=weapon:pivot()
+			local mid,midFov=weapon:render_camera(pivot,.5)
+			if previous~=weapon.cameraAim then
+				assert((mid.Position-old.Position:Lerp(nextView.Position,.5)).Magnitude<.0001)
+				assert(math.abs(midFov-(fov+weapon.cam_fov)*.5)<.0001)
+			end
+			local rotated=pivot*CF.Angles(0,.7,0)
+			assert(weapon:render_camera(rotated,.5).LookVector:Dot(rotated.LookVector)>.999)
+		end
+		assert(weapon.cameraAim==target)
+	end
+	-- Reverse before settling and check that motion stays bounded.
+	for frame=1,fps do
+		weapon.ads_k=if math.floor(frame*10/fps)%2==0 then 1 else 0
+		local previous=weapon.cameraAim
+		weapon:shake_camera(1/fps)
+		assert(math.abs(previous-weapon.cameraAim)*fps<13)
+	end
+end
+print("Zoom interpolation, rapid reversals and mouse rotation passed")
 for _,fps in {30,60,120} do
 	model:acrobat("flip")
 	local last=CF.identity

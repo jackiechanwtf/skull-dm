@@ -213,7 +213,7 @@ function Weapon.new(player, bots, skin: Color3)
 		sg_empty = false, pump_time = 10, pump_event = 9, cam_kick = Vector3.zero, mag_bump = 0,
 		-- камера: смещение кронштейна, длина и поворот (тряска)
 		arm = V(1.2, 0, 0), arm_length = 3.1, cam_rot = CFrame.identity, cam_fov = FOV_NORMAL,
-		fp = 0, third_aim = 0, third_cf = CFrame.identity, view_was = false, view_hint = 0,
+		cameraAim = 0, cameraSpeed = 0, fp = 0, third_aim = 0, third_cf = CFrame.identity, view_was = false, view_hint = 0,
 	}, Weapon)
 
 	local model = player.model
@@ -593,6 +593,8 @@ function Weapon:equip(index: number)
 	self.shots = 0
 	self.rest = 10
 	self.ads, self.ads_k = 0, 0
+	self.cameraAim, self.cameraSpeed = 0, 0
+	self.prevCameraOffset = nil
 	play(self.reload_audio, self.reload_sounds.equip)
 end
 
@@ -1068,7 +1070,37 @@ function Weapon:clear_side(x: number, pivot_cf: CFrame): number
 	return x
 end
 
+-- Critically damp the visual zoom only. Preserve velocity across quick aim reversals.
+function Weapon:step_camera_aim(delta: number): number
+	local target = self.ads_k
+	local omega = 34
+	local offset = self.cameraAim - target
+	local slope = self.cameraSpeed + omega * offset
+	local decay = math.exp(-omega * delta)
+	self.cameraSpeed = (self.cameraSpeed - omega * slope * delta) * decay
+	self.cameraAim = clamp(target + (offset + slope * delta) * decay, 0, 1)
+	if abs(self.cameraAim-target)<.0001 and abs(self.cameraSpeed)<.005 then
+		self.cameraAim, self.cameraSpeed = target, 0
+	end
+	return self.cameraAim
+end
+
+-- Keep mouse rotation current while filling the gaps between physics ticks.
+function Weapon:render_camera(pivot: CFrame, alpha: number): (CFrame, number)
+	local view = self:camera_cframe(pivot)
+	if not self.prevCameraOffset then return view, self.cam_fov end
+	local previous = pivot:PointToWorldSpace(self.prevCameraOffset)
+	return view.Rotation + previous:Lerp(view.Position, alpha), lerp(self.prevCameraFov, self.cam_fov, alpha)
+end
+
 function Weapon:shake_camera(delta: number)
+	local before = self.cameraAim
+	local zoom = self:step_camera_aim(delta)
+	self.prevCameraOffset = nil
+	if before ~= zoom then
+		self.prevCameraOffset = self:camera_cframe(CFrame.identity).Position
+		self.prevCameraFov = self.cam_fov
+	end
 	local player = self.player
 	local model = player.model
 	local wall = player.wall
@@ -1085,9 +1117,9 @@ function Weapon:shake_camera(delta: number)
 	local spec = self.specs[self.item.kind]
 	local aim_fov = (if spec then spec.fov else FOV_AIM) + extra * 0.5
 	local first = spec ~= nil and (values.aim_view == 1 or spec.sight == "scope") and self.item.kind ~= "potion"
-	self.fp = if first and self.lobby == "" then self.ads_k else 0
+	self.fp = if first and self.lobby == "" then zoom else 0
 	-- В прицеле камера приближается к плечу, не меняя направление взгляда.
-	self.third_aim = if not first and spec and self.lobby == "" then self.ads_k else 0
+	self.third_aim = if not first and spec and self.lobby == "" then zoom else 0
 	if not first and spec then
 		aim_fov += THIRD_AIM_WIDER
 	end
@@ -1098,11 +1130,11 @@ function Weapon:shake_camera(delta: number)
 		aim_fov = lerp(aim_fov, min(aim_fov * 0.9, values.fov * 0.8), slide)
 	end
 	self.fov_wide = lerp(self.fov_wide, wide + extra, 1 - math.exp(-18 * delta))
-	self.fov = lerp(self.fov_wide, aim_fov, self.ads_k)
+	self.fov = lerp(self.fov_wide, aim_fov, zoom)
 	local lean_x, lean = player.lean_x, player.lean
 	local grounded = player.body.on_floor and not player.sliding
 	self.walk = lerp(self.walk, if grounded then model.stride / model.RUN_STRIDE else 0, 1 - math.exp(-10 * delta))
-	local bob = self.walk * BOB_POWER * lerp(1, 0.3, self.ads_k) * (if player.sprinting then 1.4 else 1)
+	local bob = self.walk * BOB_POWER * lerp(1, 0.3, zoom) * (if player.sprinting then 1.4 else 1)
 	bob *= lerp(1, .5, self.third_aim)
 	local progress = model:step_progress()
 	local dip = sin(progress ^ 0.6 * PI)
@@ -1113,8 +1145,10 @@ function Weapon:shake_camera(delta: number)
 		shoulder = lerp(self.side_now, -self.side_now * 0.8, wall.blend)
 	end
 	local pivot_cf = self:pivot()
+	local offset = shoulder * (self.frameScale or 1) * lerp(1, THIRD_AIM_SIDE, self.third_aim)
+		+ lean_x * 1.5 + side * 0.02 * bob + 0.35 * self.reload_blend
 	self.arm = V(
-		self:clear_side(shoulder * (self.frameScale or 1) * lerp(1, THIRD_AIM_SIDE, self.third_aim) + lean_x * 1.5 + side * 0.02 * bob + 0.35 * self.reload_blend, pivot_cf),
+		self:clear_side(offset, pivot_cf),
 		-dip * 0.032 * bob - player.land * 0.8 + values.cam_height + THIRD_AIM_HEIGHT * self.third_aim,
 		0)
 	-- кронштейн камеры: ближе, если сзади стена
@@ -1123,6 +1157,12 @@ function Weapon:shake_camera(delta: number)
 	local hit = player.world:raycast(origin, origin - pivot_cf.LookVector * length)
 	if hit then
 		length = max(hit.distance - 0.2, 0.3)
+	end
+	-- Clip the old sample too, so zoom can keep interpolating next to cover.
+	local prev = self.prevCameraOffset
+	if prev and (hit or abs(self.arm.X-offset)>.0001) then
+		local x = if abs(self.arm.X-offset)>.0001 then clamp(prev.X,-abs(self.arm.X),abs(self.arm.X)) else prev.X
+		self.prevCameraOffset = V(x,prev.Y,if hit then min(prev.Z,length) else prev.Z)
 	end
 	self.arm_length = length
 	local power = SHAKE_POWER * values.shake * lerp(.58, .08, self.ads_k)

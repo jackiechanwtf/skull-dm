@@ -395,7 +395,8 @@ local function frame(delta: number)
 	local pos = if jumped then player.body.pos else prev_pos:Lerp(player.body.pos, alpha)
 	local turn = prev_model:Lerp(player.model_cf, alpha)
 	local pivot = CFrame.new(pos) * CFrame.new(0, Mathx.lerp(prev_pivot, player.pivot_y, alpha), 0) * Mathx.euler(player.pitch, player.yaw, 0)
-	local view, fov = menu:camera(delta, weapon:camera_cframe(pivot), weapon.cam_fov)
+	local gameView, gameFov = weapon:render_camera(pivot, if jumped then 1 else alpha)
+	local view, fov = menu:camera(delta, gameView, gameFov)
 	if finale.active then
 		view, fov = finale:step(delta)
 	end
