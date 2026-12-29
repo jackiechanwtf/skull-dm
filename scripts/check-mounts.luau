@@ -1,0 +1,39 @@
+-- Conservative bounds catch loose pieces. Angled joints still need a visual check.
+local load = require("./test-runtime")
+local roblox = require("@lune/roblox")
+local V, CF = roblox.Vector3, roblox.CFrame
+local guns,mods,arsenal = load("Guns"),load("Mods"),load("Arsenal")
+for _,id in arsenal.ORDER do
+	local parts=guns[id](nil,roblox.Color3.new(.56,.41,.38))
+	for _,item in mods.ORDER do
+		if not mods.fits(id,item) then continue end
+		guns.attach(parts,id,{[mods.LIST[item].slot]=item})
+		local list={}
+		parts.node:walk(CF.identity,V.one,true,function(p,cf,scale,show)
+			if not show or p.role=="hand" or p==parts.beam then return end
+			local s=p.size*scale/2
+			local x,y,z=cf.RightVector*s.X,cf.UpVector*s.Y,cf.LookVector*s.Z
+			local function ext(i) return math.abs(x[i])+math.abs(y[i])+math.abs(z[i]) end
+			table.insert(list,{pos=cf.Position,half=V.new(ext("X"),ext("Y"),ext("Z")),item=table.find(parts.added,p)})
+		end)
+		local function gap(a,b)
+			local d=a.pos-b.pos
+			local r=a.half+b.half
+			return math.max(math.abs(d.X)-r.X,math.abs(d.Y)-r.Y,math.abs(d.Z)-r.Z)
+		end
+		local changes = true
+		while changes do
+			changes=false
+			for _,a in list do
+				if not a.item then continue end
+				for _,b in list do
+					if not b.item and gap(a,b)<.00015 then a.item=nil changes=true break end
+				end
+			end
+		end
+		for _,a in list do
+			assert(not a.item, `Loose geometry on {id}/{item} near {a.pos}`)
+		end
+	end
+end
+print("Attachment bounds passed")

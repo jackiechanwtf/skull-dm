@@ -452,7 +452,7 @@ function Weapon:camera_cframe(pivot_cf: CFrame?): CFrame
 end
 
 -- Прицеливание от первого лица: перед самой отрисовкой ствол ставится у глаза, линией прицела
--- Keep the sight below the screen reticle in first person.
+-- Align the optic in camera space after all body and camera animation.
 function Weapon:view_model(view: CFrame, root: CFrame)
 	local player = self.player
 	local model = player.model
@@ -479,17 +479,13 @@ function Weapon:view_model(view: CFrame, root: CFrame)
 		end
 		return
 	end
-	-- в оптике вместо модели экран самого прицела
-	if spec.sight == "scope" and k > 0.85 then
-		model.root.visible = false
-	end
 	local line = Guns.SIGHTS[item.kind] or Guns.SIGHTS.rifle
 	local optic = spec.sight == "reddot" or spec.sight == "scope"
-	local point = if optic then line.optic else line.iron
-	local distance = if optic then line.far else line.near
+	local point = if optic then item.parts.optic or line.optic else line.iron
+	local distance = if optic then (if spec.sight == "scope" then .225 else .19) else line.near
 	-- отдача бьёт назад и чуть задирает ствол вокруг линии прицела: точка прицела остаётся в центре
 	local feel = FEEL[item.kind] or FEEL.rifle
-	local held = CFrame.new(0, -(.045 + .075 * distance), -distance + feel.back * .18 * self.gun_kick + .025 * self.sg_kick)
+	local held = CFrame.new(0, if optic then 0 else -(.045 + .075 * distance), -distance + feel.back * .18 * self.gun_kick + .025 * self.sg_kick)
 		* CFrame.Angles(feel.up * .025 * self.gun_kick + .012 * self.sg_kick, 0, 0) * CFrame.new(-point)
 	-- на перезарядке и при доставании ствол опускается вбок: видно, что с ним делают
 	local away = max(self.reload_blend, if self.equip_left > 0 then self.equip_left / item.equip_time else 0)
@@ -1084,7 +1080,7 @@ function Weapon:shake_camera(delta: number)
 	local extra = values.fov - FOV_NORMAL
 	local spec = self.specs[self.item.kind]
 	local aim_fov = (if spec then spec.fov else FOV_AIM) + extra * 0.5
-	local first = values.aim_view == 1 and spec ~= nil and self.item.kind ~= "potion"
+	local first = spec ~= nil and (values.aim_view == 1 or spec.sight ~= nil) and self.item.kind ~= "potion"
 	self.fp = if first and self.lobby == "" then self.ads_k else 0
 	-- прицел от третьего лица: камера чуть выше плеча и приближает слабее,
 	-- чтобы персонаж не закрывал полэкрана, а ствол было видно
@@ -1094,10 +1090,10 @@ function Weapon:shake_camera(delta: number)
 	end
 	-- оптика от первого лица приближает по-настоящему
 	if first and spec.sight == "scope" then
-		aim_fov *= 0.68
+		aim_fov = math.deg(2 * math.atan(math.tan(rad(values.fov) / 2) / 2))
+	else
+		aim_fov = lerp(aim_fov, min(aim_fov * 0.9, values.fov * 0.8), slide)
 	end
-	-- Плавно усиливаем зум и на широких прицелах от третьего лица.
-	aim_fov = lerp(aim_fov, min(aim_fov * 0.9, values.fov * 0.8), slide)
 	self.fov_wide = lerp(self.fov_wide, wide + extra, 1 - math.exp(-18 * delta))
 	self.fov = lerp(self.fov_wide, aim_fov, self.ads_k)
 	local lean_x, lean = player.lean_x, player.lean

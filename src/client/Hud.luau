@@ -127,37 +127,6 @@ local function project(g, camera: Camera, point: Vector3): (number, number, bool
 	return at.X / g.k, at.Y / g.k, at.Z > 0
 end
 
--- Оптика от первого лица: всё вокруг линзы чёрное, в центре сетка
-function Hud:scope(g)
-	local weapon = self.weapon
-	local spec = weapon:spec()
-	if weapon.fp <= 0.85 or weapon.player.dead or not spec or spec.sight ~= "scope" then
-		return
-	end
-	local cx, cy, radius = g.w / 2, g.h / 2, g.h * 0.42
-	local strips = 48
-	local step = radius * 2 / strips
-	g:rect(0, 0, g.w, cy - radius, BLACK)
-	g:rect(0, cy + radius, g.w, g.h - cy - radius, BLACK)
-	for i = 0, strips - 1 do
-		local top = cy - radius + i * step
-		local near = min(math.abs(top - cy), math.abs(top + step - cy))
-		local half = math.sqrt(max(radius * radius - near * near, 0))
-		g:rect(0, top, cx - half, step + 1, BLACK)
-		g:rect(cx + half, top, g.w - cx - half, step + 1, BLACK)
-	end
-	-- кольцо прячет ступеньки маски
-	g:arc(cx, cy, radius, 0, TAU, 96, BLACK, 1, step * 2)
-	g:arc(cx, cy, radius - step - 3, 0, TAU, 96, BLACK, 0.35, 6)
-	if Config.values.cross_unified then return end
-	g:rect(cx - radius, cy - 2, radius * 0.72, 4, BLACK)
-	g:rect(cx + radius * 0.28, cy - 2, radius * 0.72, 4, BLACK)
-	g:rect(cx - 2, cy + radius * 0.28, 4, radius * 0.72, BLACK)
-	g:rect(cx - radius * 0.28, cy - 0.5, radius * 0.56, 1, BLACK)
-	g:rect(cx - 0.5, cy, 1, radius * 0.28, BLACK)
-	g:circle(cx, cy, 2.5, C(1.0, 0.18, 0.12))
-end
-
 -- Палки прицела по настройкам игрока: длина, отступ, толщина, точка, окантовка
 local function reticle(c, gap: number, color: Color3)
 	local values = Config.values
@@ -284,12 +253,23 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 	local shotgun = spec ~= nil and spec.fire == "pellets"
 	local first = weapon.fp > 0.6
 	-- метка прицела появляется, когда ствол уже вскинут
-	local optic = if (first or weapon.ads > 0.8) and spec then spec.sight else nil
+	local optic = if first and spec then spec.sight else nil
 	if weapon.reload_left > 0 then
 		c:actionRing(weapon.reload_t, Color3.fromRGB(255, 242, 207))
 		c:circle(0, 0, 1.65, color)
 	elseif not player.sprinting then
-		if Config.values.cross_unified then
+		if optic then
+			if optic == "scope" then
+				for _, side in {-1,1} do
+					c:line(7*side,0,30*side,0,BLACK,.94,2)
+					c:line(0,7*side,0,30*side,BLACK,.94,2)
+					c:line(0,0,5*side,5,red,1,2)
+				end
+			else
+				c:circle(0,0,3.8,red,.2)
+				c:circle(0,0,1.7,red)
+			end
+		elseif Config.values.cross_unified then
    local gap=Config.values.cross_gap
    if Config.values.cross_dynamic then
     local kick=math.min(weapon.shots or 0,4)*1.5
@@ -299,28 +279,9 @@ function Hud:crosshair(g, camera: Camera, delta: number)
    else self.commonGap=gap end
    self.staminaY=max(48,gap+Config.values.cross_size+18)
    reticle(c,gap,color)
-  elseif first and not shotgun then
-			-- от первого лица целятся самим оружием: тут только метка
-			if optic == "reddot" then
-				c:circle(0, 0, 2.4, red, 0.25)
-				c:circle(0, 0, 1.3, red)
-			elseif optic ~= "scope" then
-				c:circle(0, 0, 2.6, BLACK, 0.8)
-				c:circle(0, 0, 1.6, color)
-			end
-		elseif optic and not shotgun then
-			-- в прицеле от третьего лица вместо перекрестия метка самого прицела
-			if optic == "scope" then
-				self.staminaY = 66
-				c:arc(0, 0, 46, 0, TAU, 48, BLACK, 0.85, 7)
-				c:rect(-44, -1, 30, 2, BLACK)
-				c:rect(14, -1, 30, 2, BLACK)
-				c:rect(-1, 14, 2, 30, BLACK)
-				c:circle(0, 0, 2.5, red)
-			else
-				c:arc(0, 0, 9, 0, TAU, 32, red, 0.3, 1.5)
-				c:circle(0, 0, 1.7, red)
-			end
+		elseif first and not shotgun then
+			c:circle(0, 0, 2.6, BLACK, 0.8)
+			c:circle(0, 0, 1.6, color)
 		elseif Config.values.cross_dynamic == false then
 			self.staminaY = max(48, Config.values.cross_gap + Config.values.cross_size + 18)
 			reticle(c, Config.values.cross_gap, color)
@@ -1208,7 +1169,7 @@ function Hud:draw(delta: number, camera: Camera)
 	if flashed > 0 and not player.dead then
 		g:rect(0, 0, g.w, g.h, C(0.72, 0.25, 1.0), 0.32 * flashed * flashed)
 	end
-	if player.utility.state ~= "target" and not player.utility:holding() then self:scope(g) end
+
 	self:hurt(g, camera)
 	if player.dead then
 		self:death(g)

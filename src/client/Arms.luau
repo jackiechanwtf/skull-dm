@@ -432,7 +432,7 @@ return function(Guns, kit)
 		box(mag,V(.132,.031,.031),Vector3.zero,art.copper,"accent")
 		box(node,V(.079,.04,.18),V(0,-.031,-.289),BLACK,"mod")
 		box(node,V(.046,.046,.15),V(0,-.033,-.44),STEEL)
-		box(node,V(.087,.043,.135),V(0,.054,.322),DARK,"mod")
+		box(stock,V(.087,.043,.135),V(0,.06,.002),DARK,"mod")
 		box(mag, V(0.06, 0.05, 0.075), V(0, 0.085, 0), body)
 		panel(node,.09,.06,.048,.028,-.405,DARK)
 		panel(node,.112,.053,.095,-.032,.137,art.carbon)
@@ -942,11 +942,11 @@ return function(Guns, kit)
 		burst = { top = V(0, 0.14, 0.02), tip = V(0, 0.02, -0.728), grip = V(0, -0.042, -0.27), hand = V(0, -0.09, -0.27),
 			stock = { 0.22, 0.47, 0.02, -0.08 } },
 		vector = { top = V(0, 0.092, -0.02), tip = V(0,.042,-.421), grip = V(0,-.12,-.252), hand = V(0,-.14,-.252), stock = {.16,.412,.044,-.066} },
-		autoshotgun = { top = V(0, 0.143, -0.02), tip = V(0, 0.028, -0.54), laser = V(-0.068, 0.0, -0.22),
+		autoshotgun = { top = V(0, 0.143, -0.02), tip = V(0, 0.028, -0.538), laser = V(-0.068, 0.0, -0.22),
 			stock = { 0.23, 0.44, 0.02, -0.07 } },
 		doublebarrel = { tip = V(0, 0.022, -0.578) },
 		minigun = { top = V(0, 0.222, 0.13) },
-		railgun = { top = V(0, 0.108, 0.02) },
+		railgun = { top = V(0, 0.092, 0.02) },
 		launcher = { top = V(0, 0.13, -0.02) },
 		crossbow = { top = V(0, 0.0865, 0.09) },
 		rpg = { laser = V(-0.07, -0.02, -0.26) },
