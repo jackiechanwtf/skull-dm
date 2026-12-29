@@ -1127,7 +1127,8 @@ function Weapon:shake_camera(delta: number)
 	self.arm_length = length
 	local power = SHAKE_POWER * values.shake * lerp(.58, .08, self.ads_k)
 	local s = self.shake * power
-	self.cam_fov = self.fov + self.punch * .45 * power - 4 * self.reload_blend
+	local impulse = if spec and spec.shot_shake then lerp(spec.shot_shake, spec.ads_shake, self.ads_k) else 1
+	self.cam_fov = self.fov + self.punch * .45 * power * impulse - 4 * self.reload_blend
 	local blend = self.reload_blend
 	local sway = sin(self.reload_t * TAU * 1.5) * blend
 	local kick = self.cam_kick * (.35 * (1 - self.fp))
@@ -1135,7 +1136,7 @@ function Weapon:shake_camera(delta: number)
 	self.cam_rot = euler(
 		rad(kick.X - 0.8 * blend + 0.2 * sway),
 		rad(kick.Y + 0.35 * sway),
-		rad((self.roll * 0.45 + randf_range(-0.12, 0.12) * s) * power - lean * LEAN_ROLL + slide * SLIDE_ROLL * (1 - self.ads_k)
+		rad((self.roll * .45 * impulse + randf_range(-.12, .12) * s) * power - lean * LEAN_ROLL + slide * SLIDE_ROLL * (1 - self.ads_k)
 			+ wall.side * wall.blend * WALL_ROLL
 			+ side * 0.3 * bob * (1 - self.fp) + kick.Z + 1.5 * blend + 0.5 * sway))
 end
@@ -1927,7 +1928,7 @@ function Weapon:hip_angle(): number
 	if not spec or spec.hip <= 0 then return 0 end
 	local bloom = if spec.auto then 1 + clamp((self.shots - 3) * .03, 0, .22) else 1
 	local hip = spec.hip * spec.hip_spread * bloom * (.32 + .09 * movement(self))
-	local aimed = if spec.auto then .075 else .025
+	local aimed = spec.ads_spread or (if spec.auto then .075 else .025)
 	return lerp(hip, aimed, self.ads_k) * self.player.perks:less("accuracy", Perks.STEP.accuracy)
 end
 
@@ -2309,7 +2310,7 @@ function Weapon:shoot_pellets()
 	self.shake = 1.9 * min(force, 1.3)
 	self.punch = 2.4 * force
 	self.roll = randf_range(1.8, 2.6) * force * (if Mathx.randf() < 0.5 then 1 else -1)
-	self.cam_kick += V(0.8, 0, self.roll)
+	self.cam_kick += V(.8, 0, self.roll * spec.shot_shake) * Config.values.shake
 	self.sg_kick = min(force, 1.4)
 	player.model:shot(Guns.BODY_KICK[id] or 2)
 	self.flash = 1
