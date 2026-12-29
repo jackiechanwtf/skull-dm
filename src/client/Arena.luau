@@ -2,8 +2,9 @@ local Rules = require(script.Parent.Rules)
 local TARGET_HP = Rules.MAX_HP + Rules.MAX_SHIELD
 local M=require(script.Parent.Mathx)
 local V=Vector3.new
+local Sirocco = require(script.Parent.Sirocco)
 local Bloom = require(script.Parent.Bloom)
-local R={names={"CITY","FREIGHT","REACTOR","BLOOM"}, RANGE=5, BLOOM=4}
+local R={names={"CITY","FREIGHT","REACTOR","BLOOM","SIROCCO"}, RANGE=6, SIROCCO=5, BLOOM=4}
 local rgb=Color3.fromRGB
 function R.build(world,crates)
 	world.rooms={}
@@ -28,9 +29,14 @@ function R.build(world,crates)
 			local p=Instance.new("Part")
 			p.Anchored=true p.CanCollide=false p.CanTouch=false p.CanQuery=false
 			p.Size=s*M.S p.Position=pos*M.S p.Color=color
-			p.Material=if decor then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			p.Material=if i==R.SIROCCO then Enum.Material.Sandstone elseif decor then Enum.Material.Neon else Enum.Material.SmoothPlastic
 			p.Parent=model
 			return p
+		end
+		if i==R.SIROCCO then
+			Sirocco(room,box)
+			world:add(CFrame.new(0,y+19,0),V(84,1,72))
+			continue
 		end
 		local b=if i==R.RANGE then 13 else 31
 		box(0,-.5,0,b*2+2,1,b*2+2,light)
