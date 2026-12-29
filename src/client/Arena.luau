@@ -29,7 +29,7 @@ function R.build(world,crates)
 			local p=Instance.new("Part")
 			p.Anchored=true p.CanCollide=false p.CanTouch=false p.CanQuery=false
 			p.Size=s*M.S p.Position=pos*M.S p.Color=color
-			p.Material=if i==R.SIROCCO then Enum.Material.Sandstone elseif decor then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			p.Material=if decor and i~=R.SIROCCO then Enum.Material.Neon else Enum.Material.SmoothPlastic
 			p.Parent=model
 			return p
 		end

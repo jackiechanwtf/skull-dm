@@ -1,8 +1,8 @@
 -- Shared collision and client scenery, in metres relative to the arena floor.
 local V, rgb = Vector3.new, Color3.fromRGB
-local sand, chalk, sun = rgb(212,161,111), rgb(247,217,167), rgb(239,185,123)
-local clay, shade, blue = rgb(175,80,48), rgb(74,54,49), rgb(30,111,125)
-local wood, gold = rgb(141,90,54), rgb(244,181,62)
+local sand, chalk, sun = rgb(218,158,103), rgb(253,226,181), rgb(239,188,128)
+local clay, shade, blue = rgb(204,73,43), rgb(56,48,54), rgb(20,114,139)
+local wood, gold = rgb(137,86,60), rgb(244,181,62)
 return function(room,box)
 	local function detail(x,y,z,w,h,d,c)
 		return box(x,y,z,w,h,d,c,true)
@@ -52,7 +52,7 @@ return function(room,box)
 			house(45*s,10*j,7,9,15+(j+3)%3*3,sun)
 		end
 		-- Split mid, with staggered archways and a flanking route behind each block.
-		gate(s*3,s*13,sand)
+		gate(s*3,s*13,if s>0 then blue else clay)
 		house(s*12,12*s,8,12,8,sun)
 		house(-s*12,13*s,10,10,6,sand)
 		house(s*17,0,6,7,10,chalk)
@@ -69,6 +69,9 @@ return function(room,box)
 	detail(0,1.05,0,4.6,.03,4.6,rgb(89,190,192))
 	box(0,2,0,1.45,4,1.45,chalk)
 	box(0,4,0,2.4,.4,2.4,clay)
+	-- A narrow gold band makes the central fountain visible from both lanes.
+	detail(0,3.67,0,1.5,.18,1.5,gold)
+	detail(0,.84,0,5.04,.12,5.04,chalk)
 	house(12,-24,5,5,16,sand)
 	box(12,16.7,-24,4,1.4,4,blue)
 	for _,s in {-1,1} do
@@ -85,8 +88,7 @@ return function(room,box)
 		if s<0 then
 			box(x,6,0,10,.5,20,sand)
 			for _,z in {-6,0,6} do
-				local lamp=detail(x,5.7,z,2,.08,.45,gold)
-				if lamp then lamp.Material=Enum.Material.Neon end
+				detail(x,5.7,z,2,.08,.45,gold)
 			end
 		else
 			for z=-8,8,2 do box(x,6,z,9,.26,.45,wood) end
@@ -94,8 +96,16 @@ return function(room,box)
 		local z=-s*19
 		local color=if s>0 then clay else blue
 		box(x,1,z,11,2,8,sand)
+		-- Flat site colours wrap around the platform. Keep the walking surface clear.
+		for _,edge in {-1,1} do
+			detail(x,1.66,z+4.015*edge,11,.4,.03,color)
+			detail(x+5.515*edge,1.66,z,.03,.4,8,color)
+			detail(x+4.95*edge,2.008,z,.18,.016,7.2,color)
+			detail(x,2.008,z+3.51*edge,9.72,.016,.18,color)
+		end
 		for n=1,8 do box(x-3*s,n*.125,z-s*(12.5-n),4,n*.25,1,sun) end
 		box(x+3*s,4,z,3,4,4,color)
+		detail(x+3*s,5.86,z,3.08,.14,4.08,chalk)
 		for _,side in {-1,1} do
 			local wall=detail(x+3*s,4,z+side*2.03,2.8,3.2,.06,color)
 			if wall then
