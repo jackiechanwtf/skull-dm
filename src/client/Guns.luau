@@ -67,19 +67,20 @@ end
 -- значит вперёд в этот момент идёт правая рука, а левая назад
 function Guns.pistol_carry(phase: number, walk: number, sprint: boolean): (Vector3, Vector3, Vector3)
 	local k = math.clamp(walk, 0, 1)
-	local s = math.sin(phase)
-	local reach, rise = if sprint then 0.25 else 0.19, if sprint then 0.11 else 0.075
-	local right = V(0.35, -0.06, -0.04):Lerp(V(0.355 - s * 0.03, 0.16 + s * rise, -0.08 - s * reach), k)
-	local left = V(-0.33, -0.06, -0.02):Lerp(V(-0.33 - s * 0.035, 0.16 - s * rise, -0.06 + s * reach), k)
-	local run_pitch = -0.5 + s * (if sprint then 0.42 else 0.3)
+	local s = math.sin(phase + .34)
+	local reach, rise = if sprint then .205 else .14, if sprint then .095 else .06
+	local right = V(0.35, -0.06, -0.04):Lerp(V(0.355 - s * 0.03, 0.21 + s * rise, -0.08 - s * reach), k)
+	local left = V(-0.33, -0.06, -0.02):Lerp(V(-0.33 - s * 0.035, 0.19 - s * rise, -0.10 + s * reach * 1.18), k)
+	local run_pitch = -.38 + s * (if sprint then .19 else .12)
 	return right, V(-1.0 + (run_pitch + 1.0) * k, 0.2, -0.06), left
 end
 
--- Бег на Shift, как в старом Fortnite: ствол поперёк пояса дулом влево, качается в такт шагам
+-- Shoulder rotation drives the carry. The hands absorb the landing.
 function Guns.sprint_pose(phase: number): (Vector3, Vector3)
-	local step = math.sin(phase)
-	return V(0.05 + step * 0.045, 0.2 + math.abs(step) * 0.05, -0.3 + math.cos(phase * 2) * 0.012),
-		V(0.12 + math.abs(step) * 0.08, 1.08 + step * 0.09, -0.1 + step * 0.05)
+	local swing = math.sin(phase + .34)
+	local load = -math.cos(2 * phase - .88)
+	return V(.065 - .026*swing, .255 + .018*load, -.315 + .014*swing),
+		V(.105 - .032*load, .97 + .105*swing, -.135 + .036*swing)
 end
 
 local box = Node.box

@@ -1,119 +1,147 @@
--- Shared collision and client scenery, in metres relative to the arena floor.
-local V, rgb = Vector3.new, Color3.fromRGB
-local sand, chalk, sun = rgb(212,161,111), rgb(247,217,167), rgb(239,185,123)
-local clay, shade, blue = rgb(175,80,48), rgb(74,54,49), rgb(30,111,125)
-local wood, gold = rgb(141,90,54), rgb(244,181,62)
-return function(room,box)
-	local function detail(x,y,z,w,h,d,c)
-		return box(x,y,z,w,h,d,c,true)
+-- Flat-shaded conversion of the supplied source/2.fbx. Coordinates are
+-- centred on the layout, with FBX Z rotated onto the game's vertical axis.
+local S = require(script.Parent.Mathx).S
+local chunks = {require(script.Parent.SiroccoWest),require(script.Parent.SiroccoEast)}
+local boundary = require(script.Parent.SiroccoBounds)
+local V, CF, rgb = Vector3.new, CFrame.new, Color3.fromRGB
+local unit = 1/35.5
+local palette = {
+	rgb(226,202,165),rgb(155,160,161),rgb(197,164,119),rgb(96,83,79),
+	rgb(213,152,99),rgb(239,204,150),rgb(233,176,112),rgb(85,65,56),
+	rgb(155,91,47),rgb(178,113,61),rgb(61,52,48),rgb(81,59,48),
+	rgb(232,211,178),rgb(232,211,178),rgb(226,202,165),rgb(226,202,165),
+	rgb(22,91,111),rgb(183,54,33),rgb(255,230,174),rgb(233,165,49),
+}
+-- Source X, floor height, source -Y, all relative to the map centre.
+local starts = {
+	{-1590,0,-1110},{-1690,32,-2170},{-2000,32,-2380},{-1180,0,-1210},
+	{360,-128,-1080},{930,96,-1440},{1550,96,-1640},{1760,0,-870},
+	{1740,0,-270},{1330,0,180},{990,0,800},{720,0,1340},
+	{380,0,1910},{-100,0,1190},{-260,0,740},{-1180,128,1730},
+	{-1600,0,880},{-1330,32,-80},{-50,-128,-740},
+}
+
+return function(world,room)
+	local server = game:GetService("RunService"):IsServer()
+	local origin = V(0,room.y,0)
+	local thick = .065
+	local function draw(kind,cf,size,color)
+		if server then return end
+		local p = Instance.new(if kind==1 then "Part" else "WedgePart")
+		p.Anchored,p.CanCollide,p.CanTouch,p.CanQuery = true,false,false,false
+		p.Material,p.Color = Enum.Material.SmoothPlastic,palette[color]
+		p.Size,p.CFrame = size*S, cf.Rotation + cf.Position*S
+		p.Parent = room.model
 	end
-	local function house(x,z,w,d,h,c)
-		box(x,h/2,z,w,h,d,c)
-		detail(x,h-.24,z,w+.32,.29,d+.32,chalk)
-		detail(x,.3,z,w+.05,.6,d+.05,wood)
+	-- Painted details are client-only. Stand the trim clear of the face.
+	local function trim(cf,w,h,color)
+		draw(1,cf*CF(0,0,.014),V(w,h,.018),color)
+	end
+	local function frame(cf,w,h,door)
+		local line = if door then .10 else .074
 		for _,s in {-1,1} do
-			local face=z+s*(d/2+.03)
-			for j=-math.floor(w/6),math.floor(w/6) do
-				local a=x+j*2.6
-				detail(a,h-1.95,face,1.14,1.6,.09,shade)
-				detail(a,h-2.78,face,1.44,.14,.3,chalk)
-				for _,k in {-1,1} do detail(a+k*.68,h-1.95,face,.24,1.6,.13,blue) end
-			end
-			for j=-math.floor(d/6),math.floor(d/6) do
-				detail(x+s*(w/2+.03),h-1.95,z+j*2.6,.09,1.55,1.05,shade)
-			end
+			trim(cf*CF(0,s*(h-line)/2,0),w,line,11)
+			trim(cf*CF(s*(w-line)/2,0,0),line,h-2*line,11)
 		end
-	end
-	local function gate(x,z,c)
-		for _,s in {-1,1} do
-			box(x+s*3.7,3,z,2.4,6,1.6,c)
-			detail(x+s*3.7,3.15,z,2.6,.22,1.9,chalk)
-			for j=0,5 do
-				local w=2.5-math.sqrt(6.25-(j*.4)^2)+.04
-				box(x+s*(2.5-w/2),3.4+j*.4,z,w,.4,1.6,c)
-			end
-		end
-		box(x,5.8,z,5,.4,1.6,c)
-		detail(x,6,z,10,.26,1.95,chalk)
-	end
-	local function cargo(x,z,h)
-		box(x,h/2,z,2.5,h,2.5,wood)
-		for _,k in {-1,1} do
-			detail(x,h/2+k*(h/2-.16),z,2.55,.18,2.55,shade)
-			detail(x+k*.93,h/2,z,.12,h+.04,2.55,sand)
-		end
-	end
-	box(0,-.5,0,84,1,72,chalk)
-	for _,s in {-1,1} do
-		box(41*s,9.5,0,2,19,72,sand)
-		box(0,9.5,35*s,82,19,2,sun)
-		for j=-3,3 do
-			house(11*j,39*s,10,7,15+(j*s+3)%4*2,if j%2==0 then clay else chalk)
-			house(45*s,10*j,7,9,15+(j+3)%3*3,sun)
-		end
-		-- Split mid, with staggered archways and a flanking route behind each block.
-		gate(s*3,s*13,sand)
-		house(s*12,12*s,8,12,8,sun)
-		house(-s*12,13*s,10,10,6,sand)
-		house(s*17,0,6,7,10,chalk)
-		house(-s*6,25*s,13,5,6,sun)
-		cargo(s*6,s*5,1.5)
-		cargo(-s*15,s*24,2.4)
-		cargo(s*34,-s*22,2.5)
-		for _,x in {-34,-19,18,35} do
-			table.insert(room.spawns,V(x,room.y+1.05,30*s))
-		end
-	end
-	-- Central tiled fountain and watchtower.
-	box(0,.52,0,5,1.04,5,blue)
-	detail(0,1.05,0,4.6,.03,4.6,rgb(89,190,192))
-	box(0,2,0,1.45,4,1.45,chalk)
-	box(0,4,0,2.4,.4,2.4,clay)
-	house(12,-24,5,5,16,sand)
-	box(12,16.7,-24,4,1.4,4,blue)
-	for _,s in {-1,1} do
-		-- West covered passage; east open arcade.
-		local x=s*28
-		for _,z in {-10,10} do gate(x,z,if s<0 then sand else clay) end
-		for _,k in {-1,1} do
-			if s<0 then
-				box(x+k*4,3,0,1.8,6,15,sand)
-			else
-				for _,z in {-5,0,5} do box(x+k*4,3,z,1.4,6,1.4,sun) end
-			end
-		end
-		if s<0 then
-			box(x,6,0,10,.5,20,sand)
-			for _,z in {-6,0,6} do
-				local lamp=detail(x,5.7,z,2,.08,.45,gold)
-				if lamp then lamp.Material=Enum.Material.Neon end
-			end
+		if door then
+			for _,s in {-1,1} do trim(cf*CF(0,s*h*.21,0),w-2*line,line,8) end
 		else
-			for z=-8,8,2 do box(x,6,z,9,.26,.45,wood) end
+			local dx,dy=w-.25,h-.25
+			trim(cf*CFrame.Angles(0,0,math.atan2(dy,dx)),math.sqrt(dx*dx+dy*dy),line,11)
 		end
-		local z=-s*19
-		local color=if s>0 then clay else blue
-		box(x,1,z,11,2,8,sand)
-		for n=1,8 do box(x-3*s,n*.125,z-s*(12.5-n),4,n*.25,1,sun) end
-		box(x+3*s,4,z,3,4,4,color)
-		for _,side in {-1,1} do
-			local wall=detail(x+3*s,4,z+side*2.03,2.8,3.2,.06,color)
-			if wall then
-				local gui=Instance.new("SurfaceGui")
-				gui.Face=if side>0 then Enum.NormalId.Back else Enum.NormalId.Front
-				gui.Parent=wall
-				local label=Instance.new("TextLabel")
-				label.Size=UDim2.fromScale(1,1)
-				label.BackgroundTransparency=1
-				label.Font=Enum.Font.GothamBlack
-				label.TextScaled=true
-				label.TextColor3=chalk
-				label.Text=if s>0 then "A" else "B"
-				label.Parent=gui
+	end
+	-- Block lettering on each site stays legible without external textures.
+	local function site(x,y,z,letter,color)
+		local base=CF(origin+V(x,y,z)*unit)*CFrame.Angles(-math.pi/2,0,0)
+		for _,s in {-1,1} do
+			trim(base*CF(0,s*1.67,0),3.48,.14,color)
+			trim(base*CF(s*1.67,0,0),.14,3.2,color)
+		end
+		local glyph=if letter=="A" then {"01110","10001","10001","11111","10001","10001","10001"}
+			else {"11110","10001","10001","11110","10001","10001","11110"}
+		for i,row in glyph do
+			for a,run in row:gmatch("()(1+)") do
+				trim(base*CF((a-3+(#run-1)/2)*.32,(4-i)*.32,0),#run*.32,.32,color)
 			end
 		end
-		cargo(x-4*s,-z,1.5)
-		cargo(x-1.4*s,-z,2.6)
-		cargo(36*s,2*s,1.7)
+	end
+	-- The B window has a continuous sill, clear jambs and a crate run-up.
+	local function block(x,y,z,w,h,d,color)
+		local cf=CF(origin+V(x,y,z)*unit)
+		local size=V(w,h,d)*unit
+		world:add(cf,size)
+		draw(1,cf,size,color)
+	end
+	block(-991,121,-1520,66,14,160,13)
+	block(-991,238,-1520,66,8,160,13)
+	for _,s in {-1,1} do
+		block(-991,181,-1520+s*79,65.9,105.8,3,13)
+	end
+	-- Step heights stay below one standard jump (43 source units).
+	for i=1,3 do
+		block(-1248+(i-.5)*53,i*16,-1568,52.9,32*i,62,if i==2 then 10 else 9)
+	end
+	block(-900,120,-1510,115.9,16,148,13)
+	block(-786,18,-1408,60,36,82,9)
+	if not server then
+		site(1216,96,-1510,"A",18)
+		site(-1585,32,-1580,"B",17)
+	end
+
+	-- Each record is a rectangle or right triangle: material, centre,
+	-- two local axes and the lengths of its two perpendicular sides.
+	local function face(kind,color,x,y,z,ax,ay,az,bx,by,bz,w,h)
+		local centre = origin+V(x,y,z)*unit
+		local a,b = V(ax,ay,az).Unit,V(bx,by,bz).Unit
+		local normal = a:Cross(b).Unit
+		b = normal:Cross(a)
+		w,h = w*unit,h*unit
+		if kind==1 then
+			local cf = CFrame.fromMatrix(centre-normal*(thick/2),a,b,normal)
+			local size = V(w,h,thick)
+			world:add(cf,size)
+			draw(kind,cf,size,color)
+			if not server and math.abs(normal.Y)<.01 and w>1.15 and h>1.15 then
+				local door=color==12
+				if door or ((color==9 or color==10) and w<3.7 and h<3.7) then
+					frame(cf*CF(0,0,thick/2),w,h,door)
+				end
+			end
+			return
+		end
+		-- The high edge of a Roblox wedge is at local +Z.
+		-- Keep the exposed side flush with the neighbouring rectangles.
+		-- Kind 3 is wound in the opposite direction to kind 2.
+		local cf = CFrame.fromMatrix(centre,normal,a,b)*CF(if kind==2 then -thick/2 else thick/2,0,0)
+		draw(kind,cf,V(thick,h,w),color)
+		-- The shared capsule solver uses oriented boxes. Approximate just
+		-- the triangle's diagonal in thin strips along its shorter side.
+		local count = math.ceil(math.min(w,h)/.20)
+		for j=1,count do
+			local t = (j-.5)/count
+			local height = if h<=w then h/count else h*t
+			local width = if h<=w then w*(1-t) else w/count
+			local dy = if h<=w then h*(t-.5) else (height-h)*.5
+			local dz = if h<=w then (w-width)*.5 else w*(t-.5)
+			world:add(cf*CF(0,dy,dz),V(thick,height,width))
+		end
+	end
+	local values = table.create(13)
+	for _,chunk in chunks do
+		for row in chunk:gmatch("[^\r\n]+") do
+			local i=0
+			for n in row:gmatch("%S+") do i+=1 values[i]=tonumber(n) end
+			face(table.unpack(values,1,13))
+		end
+	end
+	-- Guard the outer contour where the source has open sky above the walls.
+	for x,z,x2,z2 in boundary:gmatch("([%d%.%-]+) ([%d%.%-]+) ([%d%.%-]+) ([%d%.%-]+)") do
+		local a=origin+V(tonumber(x),0,tonumber(z))*unit
+		local b=origin+V(tonumber(x2),0,tonumber(z2))*unit
+		world:add(CFrame.lookAt((a+b)*.5,b),V(.08,38,(b-a).Magnitude+.05))
+	end
+	world:add(CF(origin+V(0,19,0)),V(130,1,154))
+	for _,p in starts do
+		table.insert(room.spawns,origin+V(p[1],p[2],p[3])*unit+V(0,1.05,0))
 	end
 end

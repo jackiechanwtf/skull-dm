@@ -29,13 +29,12 @@ function R.build(world,crates)
 			local p=Instance.new("Part")
 			p.Anchored=true p.CanCollide=false p.CanTouch=false p.CanQuery=false
 			p.Size=s*M.S p.Position=pos*M.S p.Color=color
-			p.Material=if i==R.SIROCCO then Enum.Material.Sandstone elseif decor then Enum.Material.Neon else Enum.Material.SmoothPlastic
+			p.Material=if decor then Enum.Material.Neon else Enum.Material.SmoothPlastic
 			p.Parent=model
 			return p
 		end
 		if i==R.SIROCCO then
-			Sirocco(room,box)
-			world:add(CFrame.new(0,y+19,0),V(84,1,72))
+			Sirocco(world,room)
 			continue
 		end
 		local b=if i==R.RANGE then 13 else 31
