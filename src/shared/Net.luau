@@ -1,6 +1,7 @@
 -- Что клиент и сервер передают друг другу: флаги позы и плотный снимок всех бойцов
 local Net = {}
 Net.MANTLE = 2048
+Net.FLIP, Net.ROLL = 4096, 8192
 
 Net.SLIDE, Net.CROUCH, Net.AIR, Net.WALL, Net.WALL_RIGHT = 1, 2, 4, 8, 16
 Net.SPRINT, Net.ENGAGED, Net.RELOAD, Net.GUARD, Net.DEAD, Net.SAFE = 32, 64, 128, 256, 512, 1024
@@ -39,7 +40,7 @@ function Net.pack(list, first: number, last: number, time: number): buffer
 		buffer.writei8(data, at + 16, math.clamp(math.floor(a.pitch * 80 + 0.5), -127, 127))
 		buffer.writei16(data, at + 17, angle(a.model_yaw))
 		buffer.writeu16(data, at + 19, a.flags)
-		buffer.writeu8(data, at + 21, a.slot)
+		buffer.writeu8(data, at + 21, a.slot + 8 * math.clamp((a.run or 0) // 5, 0, 31))
 		buffer.writei8(data, at + 22, math.clamp(math.floor(a.lean * 100 + 0.5), -127, 127))
 		buffer.writeu16(data, at + 23, count16(a.hp))
 		buffer.writeu16(data, at + 25, count16(a.shield))
@@ -62,7 +63,8 @@ function Net.unpack(data: buffer)
 			pitch = buffer.readi8(data, at + 16) / 80,
 			model_yaw = buffer.readi16(data, at + 17) / 10000,
 			flags = buffer.readu16(data, at + 19),
-			slot = buffer.readu8(data, at + 21),
+			slot = buffer.readu8(data, at + 21) % 8,
+			spree = buffer.readu8(data, at + 21) // 8,
 			lean = buffer.readi8(data, at + 22) / 100,
 			hp = buffer.readu16(data, at + 23),
 			shield = buffer.readu16(data, at + 25),

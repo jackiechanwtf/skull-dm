@@ -10,7 +10,7 @@ local V = Vector3.new
 local UP = V(0, 1, 0)
 local DOWN = V(0, -1, 0)
 
-local REACH = 0.85
+local REACH = 0.63
 local ENTRY_SPEED = 5.0
 local MIN_SPEED = 9.0
 local MAX_SPEED = 17.0
@@ -69,7 +69,14 @@ function Wall:update(delta: number, direction: Vector3)
 	end
 	if hit and (math.abs(hit.normal.Y) > 0.15 or hit.normal:Dot(self.normal) < 0.35) then hit = nil end
 	local real = player.body.real
-	local holding = Input.held("forward") or direction:Dot(self.tangent) > 0.3
+	local outward = direction:Dot(self.normal)
+	local holding = direction:Dot(self.tangent) > .25 and outward < .24
+	if outward >= .24 then
+		local body = player.body
+		body.vel += self.normal * math.max(0, 4 * outward - body.vel:Dot(self.normal))
+		player.air_speed = self.speed
+	end
+	self.pressure = math.clamp(-outward, 0, 1)
 	if not hit or player.body.on_floor or self.time > TIME * player.perks:more("wall", Perks.STEP.wall) or not holding or Input.held("back")
 		or (self.time > 0.15 and Vector2.new(real.X, real.Z).Magnitude < 4) then
 		self:release()
@@ -85,7 +92,7 @@ function Wall:move(delta: number)
 	local player = self.player
 	self.speed = Mathx.move_toward(self.speed, MIN_SPEED * player.perks:more("wall", 0.1), DECAY * delta)
 	local body = player.body
-	local pull = math.clamp((self.gap - 0.44) * 14, -0.5, 4)
+	local pull = math.clamp((self.gap - .42) * 5, -.8, .12 + (self.pressure or 0) * 1.15)
 	local vertical = math.max(body.vel.Y - GRAVITY * delta, -4)
 	body.vel = self.tangent * self.speed - self.normal * pull + UP * vertical
 end
@@ -184,12 +191,13 @@ function Wall:try_grab(direction: Vector3)
 			continue
 		end
 		local face = low.normal
-		if math.abs(face.Y) > 0.15 or math.abs(face:Dot(forward)) > 0.82 then
+		if direction:Dot(face) > .08 or math.abs(face.Y) > 0.15 or math.abs(face:Dot(forward)) > 0.82 then
 			continue
 		end
 		if self.used_wall and face:Dot(self.used_normal) > 0.9 and (low.box == self.used_wall or self.coyote > 0) then
 			continue
 		end
+		self.pressure = math.max(0, -direction:Dot(face))
 		self.riding = true
 		self.flight = false
 		self.action = ""

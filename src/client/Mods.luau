@@ -15,53 +15,53 @@ Mods.SLOTS = {
 Mods.ORDER = { "wrap", "reddot", "scope", "comp", "silencer", "longbarrel", "choke", "extmag", "quickmag", "vgrip", "laser", "lightstock", "heavystock" }
 
 Mods.LIST = {
- wrap={slot="grip",title="Grip tape",price=3,guns=table.clone(Arsenal.ORDER),pro="12% faster equip",con="Uses grip slot"},
+ wrap={slot="grip",title="Grip tape",guns=table.clone(Arsenal.ORDER),pro="12% faster equip",con="Uses grip slot"},
 	reddot = {
-		slot = "sight", title = "Red Dot", price = 3, guns = { "rifle", "smg", "revolver", "lmg", "shotgun", "ak", "burst", "vector", "railgun", "minigun", "autoshotgun", "launcher", "crossbow" },
+		slot = "sight", title = "Red Dot", guns = { "rifle", "smg", "revolver", "lmg", "shotgun", "ak", "burst", "vector", "railgun", "minigun", "autoshotgun", "launcher", "crossbow" },
 		pro = "clean dot, more zoom", con = "12% slower to aim",
 	},
 	scope = {
-		slot = "sight", title = "2x Scope", price = 5, guns = { "rifle", "lmg", "ak", "burst", "railgun", "crossbow" },
+		slot = "sight", title = "2x Scope", guns = { "rifle", "lmg", "ak", "burst", "railgun", "crossbow" },
 		pro = "much more zoom", con = "60% slower to aim",
 	},
 	comp = {
-		slot = "muzzle", title = "Compensator", price = 4, guns = { "rifle", "smg", "revolver", "lmg", "ak", "burst", "vector" },
+		slot = "muzzle", title = "Compensator", guns = { "rifle", "smg", "revolver", "lmg", "ak", "burst", "vector" },
 		pro = "28% less climb", con = "20% more side kick",
 	},
 	silencer = {
-		slot = "muzzle", title = "Suppressor", price = 6, guns = { "rifle", "smg", "revolver", "sniper", "ak", "burst", "vector" },
+		slot = "muzzle", title = "Suppressor", guns = { "rifle", "smg", "revolver", "sniper", "ak", "burst", "vector" },
 		pro = "quiet, no flash or tracers", con = "shorter range",
 	},
 	longbarrel = {
-		slot = "muzzle", title = "Long Barrel", price = 4, guns = { "rifle", "smg", "lmg", "shotgun", "ak", "burst", "vector" },
+		slot = "muzzle", title = "Long Barrel", guns = { "rifle", "smg", "lmg", "shotgun", "ak", "burst", "vector" },
 		pro = "40% more range, 12% less kick", con = "30% slower to aim, slower move",
 	},
 	choke = {
-		slot = "muzzle", title = "Choke", price = 5, guns = { "shotgun", "doublebarrel", "autoshotgun" },
+		slot = "muzzle", title = "Choke", guns = { "shotgun", "doublebarrel", "autoshotgun" },
 		pro = "tight spread, one shot further", con = "harder to hit point blank",
 	},
 	extmag = {
-		slot = "mag", title = "Extended Mag", price = 4, guns = { "rifle", "shotgun", "smg", "revolver", "lmg", "sniper", "ak", "burst", "vector", "duals", "uzis", "autoshotgun", "minigun" },
+		slot = "mag", title = "Extended Mag", guns = { "rifle", "shotgun", "smg", "revolver", "lmg", "sniper", "ak", "burst", "vector", "duals", "uzis", "autoshotgun", "minigun" },
 		pro = "50% more rounds", con = "25% slower reload, slower move",
 	},
 	quickmag = {
-		slot = "mag", title = "Quick Mag", price = 4, guns = { "rifle", "smg", "revolver", "lmg", "sniper", "ak", "burst", "vector", "duals", "uzis" },
+		slot = "mag", title = "Quick Mag", guns = { "rifle", "smg", "revolver", "lmg", "sniper", "ak", "burst", "vector", "duals", "uzis" },
 		pro = "30% faster reload", con = "25% fewer rounds",
 	},
 	vgrip = {
-		slot = "grip", title = "Vertical Grip", price = 4, guns = { "rifle", "smg", "lmg", "ak", "burst", "vector" },
+		slot = "grip", title = "Vertical Grip", guns = { "rifle", "smg", "lmg", "ak", "burst", "vector" },
 		pro = "35% less side kick", con = "slower draw and move",
 	},
 	laser = {
-		slot = "grip", title = "Laser Sight", price = 3, guns = { "shotgun", "smg", "revolver", "lmg", "sniper", "autoshotgun", "rpg" },
+		slot = "grip", title = "Laser Sight", guns = { "shotgun", "smg", "revolver", "lmg", "sniper", "autoshotgun", "rpg" },
 		pro = "28% faster aim, tight hip", con = "everyone sees the beam",
 	},
 	lightstock = {
-		slot = "stock", title = "Light Stock", price = 3, guns = { "rifle", "shotgun", "smg", "lmg", "sniper", "ak", "burst", "autoshotgun" },
+		slot = "stock", title = "Light Stock", guns = { "rifle", "shotgun", "smg", "lmg", "sniper", "ak", "burst", "autoshotgun" },
 		pro = "20% faster aim, faster run", con = "18% more kick",
 	},
 	heavystock = {
-		slot = "stock", title = "Heavy Stock", price = 4, guns = { "rifle", "shotgun", "smg", "lmg", "sniper", "ak", "burst", "autoshotgun" },
+		slot = "stock", title = "Heavy Stock", guns = { "rifle", "shotgun", "smg", "lmg", "sniper", "ak", "burst", "autoshotgun" },
 		pro = "22% less kick", con = "20% slower to aim and move",
 	},
 }
@@ -79,7 +79,7 @@ function Mods.fits(gun: string, mod: string): boolean
 	return Mods.valid(mod) and table.find(Mods.LIST[mod].guns, gun) ~= nil
 end
 
--- ключ покупки: обвес покупается для конкретного ствола
+-- ключ разблокировки: обвес открывается для конкретного ствола
 function Mods.key(gun: string, mod: string): string
 	return gun .. ":" .. mod
 end
@@ -94,10 +94,42 @@ function Mods.options(gun: string, slot: string)
 	return out
 end
 
+-- Each compatible attachment gets its own rank. The last three are cosmetic.
+Mods.FINISH = { kintsugi = "GOLD FAULT", prism = "ICE PRISM", eclipse = "ECLIPSE" }
+local tracks = {}
+for _, gun in Arsenal.ORDER do
+	local track = {}
+	for _, id in Mods.ORDER do
+		if Mods.fits(gun,id) then table.insert(track,id) end
+	end
+	for _, id in {"kintsugi","prism","eclipse"} do table.insert(track,id) end
+	tracks[gun] = track
+end
+
+function Mods.track(gun)
+	return tracks[gun]
+end
+
+function Mods.threshold(rank)
+	return 100 * rank + 25 * rank * (rank-1)
+end
+
+function Mods.rank(gun,xp)
+	local rank = 0
+	while rank < #tracks[gun] and xp >= Mods.threshold(rank+1) do rank += 1 end
+	return rank
+end
+
+function Mods.unlocked(gun,xp,id)
+	local rank = table.find(tracks[gun],id)
+	return rank ~= nil and xp >= Mods.threshold(rank)
+end
+
 -- только то, что подходит к стволу и стоит в своём месте
 function Mods.clean(gun: string, equipped): { [string]: string }
 	local out = {}
 	if type(equipped) == "table" then
+		if Mods.FINISH[equipped.finish] then out.finish = equipped.finish end
 		for _, slot in Mods.SLOTS do
 			local mod = equipped[slot.id]
 			if Mods.valid(mod) and Mods.fits(gun, mod) and Mods.LIST[mod].slot == slot.id then
@@ -109,6 +141,7 @@ function Mods.clean(gun: string, equipped): { [string]: string }
 end
 
 function Mods.same(a, b): boolean
+	if (a and a.finish) ~= (b and b.finish) then return false end
 	for _, slot in Mods.SLOTS do
 		if (a and a[slot.id]) ~= (b and b[slot.id]) then
 			return false

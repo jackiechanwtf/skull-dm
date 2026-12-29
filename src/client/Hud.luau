@@ -127,37 +127,6 @@ local function project(g, camera: Camera, point: Vector3): (number, number, bool
 	return at.X / g.k, at.Y / g.k, at.Z > 0
 end
 
--- Оптика от первого лица: всё вокруг линзы чёрное, в центре сетка
-function Hud:scope(g)
-	local weapon = self.weapon
-	local spec = weapon:spec()
-	if weapon.fp <= 0.85 or weapon.player.dead or not spec or spec.sight ~= "scope" then
-		return
-	end
-	local cx, cy, radius = g.w / 2, g.h / 2, g.h * 0.42
-	local strips = 48
-	local step = radius * 2 / strips
-	g:rect(0, 0, g.w, cy - radius, BLACK)
-	g:rect(0, cy + radius, g.w, g.h - cy - radius, BLACK)
-	for i = 0, strips - 1 do
-		local top = cy - radius + i * step
-		local near = min(math.abs(top - cy), math.abs(top + step - cy))
-		local half = math.sqrt(max(radius * radius - near * near, 0))
-		g:rect(0, top, cx - half, step + 1, BLACK)
-		g:rect(cx + half, top, g.w - cx - half, step + 1, BLACK)
-	end
-	-- кольцо прячет ступеньки маски
-	g:arc(cx, cy, radius, 0, TAU, 96, BLACK, 1, step * 2)
-	g:arc(cx, cy, radius - step - 3, 0, TAU, 96, BLACK, 0.35, 6)
-	if Config.values.cross_unified then return end
-	g:rect(cx - radius, cy - 2, radius * 0.72, 4, BLACK)
-	g:rect(cx + radius * 0.28, cy - 2, radius * 0.72, 4, BLACK)
-	g:rect(cx - 2, cy + radius * 0.28, 4, radius * 0.72, BLACK)
-	g:rect(cx - radius * 0.28, cy - 0.5, radius * 0.56, 1, BLACK)
-	g:rect(cx - 0.5, cy, 1, radius * 0.28, BLACK)
-	g:circle(cx, cy, 2.5, C(1.0, 0.18, 0.12))
-end
-
 -- Палки прицела по настройкам игрока: длина, отступ, толщина, точка, окантовка
 local function reticle(c, gap: number, color: Color3)
 	local values = Config.values
@@ -284,12 +253,23 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 	local shotgun = spec ~= nil and spec.fire == "pellets"
 	local first = weapon.fp > 0.6
 	-- метка прицела появляется, когда ствол уже вскинут
-	local optic = if (first or weapon.ads > 0.8) and spec then spec.sight else nil
+	local optic = if first and spec then spec.sight else nil
 	if weapon.reload_left > 0 then
 		c:actionRing(weapon.reload_t, Color3.fromRGB(255, 242, 207))
 		c:circle(0, 0, 1.65, color)
 	elseif not player.sprinting then
-		if Config.values.cross_unified then
+		if optic then
+			if optic == "scope" then
+				for _, side in {-1,1} do
+					c:line(7*side,0,30*side,0,BLACK,.94,2)
+					c:line(0,7*side,0,30*side,BLACK,.94,2)
+					c:line(0,0,5*side,5,red,1,2)
+				end
+			else
+				c:circle(0,0,3.8,red,.2)
+				c:circle(0,0,1.7,red)
+			end
+		elseif Config.values.cross_unified then
    local gap=Config.values.cross_gap
    if Config.values.cross_dynamic then
     local kick=math.min(weapon.shots or 0,4)*1.5
@@ -299,28 +279,9 @@ function Hud:crosshair(g, camera: Camera, delta: number)
    else self.commonGap=gap end
    self.staminaY=max(48,gap+Config.values.cross_size+18)
    reticle(c,gap,color)
-  elseif first and not shotgun then
-			-- от первого лица целятся самим оружием: тут только метка
-			if optic == "reddot" then
-				c:circle(0, 0, 2.4, red, 0.25)
-				c:circle(0, 0, 1.3, red)
-			elseif optic ~= "scope" then
-				c:circle(0, 0, 2.6, BLACK, 0.8)
-				c:circle(0, 0, 1.6, color)
-			end
-		elseif optic and not shotgun then
-			-- в прицеле от третьего лица вместо перекрестия метка самого прицела
-			if optic == "scope" then
-				self.staminaY = 66
-				c:arc(0, 0, 46, 0, TAU, 48, BLACK, 0.85, 7)
-				c:rect(-44, -1, 30, 2, BLACK)
-				c:rect(14, -1, 30, 2, BLACK)
-				c:rect(-1, 14, 2, 30, BLACK)
-				c:circle(0, 0, 2.5, red)
-			else
-				c:arc(0, 0, 9, 0, TAU, 32, red, 0.3, 1.5)
-				c:circle(0, 0, 1.7, red)
-			end
+		elseif first and not shotgun then
+			c:circle(0, 0, 2.6, BLACK, 0.8)
+			c:circle(0, 0, 1.6, color)
 		elseif Config.values.cross_dynamic == false then
 			self.staminaY = max(48, Config.values.cross_gap + Config.values.cross_size + 18)
 			reticle(c, Config.values.cross_gap, color)
@@ -353,10 +314,42 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 	elseif spec and spec.trigger == "spin" then
 		amount, full = weapon.spin, C(1.0, 0.45, 0.2)
 	end
-	if amount > 0.02 and weapon.reload_left <= 0 then
+	if amount > 0 and spec and spec.trigger == "charge" then
+		local y = 31
+		local tint = C(.09,.64,1):Lerp(C(.86,1,1),amount^3)
+		c:rect(-58,y-3,116,13,BLACK,.78,"round")
+		for i = 0,9 do
+			local x = -54+i*11
+			local fill = math.clamp(amount*10-i,0,1)
+			c:rect(x,y,9,7,C(.16,.3,.39),.72)
+			if fill > 0 then
+				c:rect(x,y,9*fill,7,tint)
+				c:rect(x,y,9*fill,2,WHITE,.6)
+			end
+		end
+		for _, side in {-1,1} do
+			c:line(60*side,y-2,64*side,y+3,tint,1,2)
+			c:line(64*side,y+3,60*side,y+9,tint,1,2)
+		end
+	elseif amount > 0.02 and weapon.reload_left <= 0 then
 		local from, sweep = PI * 0.22, PI * 0.56
 		c:arc(0, 0, 30, from, from + sweep, 24, BLACK, 0.55, 5)
 		c:arc(0, 0, 30, from + sweep * (1 - amount), from + sweep, 24, if amount >= 0.99 then full else WHITE, 1, 3)
+	end
+	if (weapon.crack or 0) > 0 then
+		local t = 1 - weapon.crack / .42
+		local a = min(1, weapon.crack * 6)
+		for _, side in { -1, 1 } do
+			local x = side * (2 + 7 * t)
+			local y = -31 - 8 * t
+			local ice = C(.4, .9, 1)
+			c:line(x, y-7, x+side*8, y-4, ice, a, 2)
+			c:line(x+side*8, y-4, x+side*7, y+3, ice, a, 2)
+			c:line(x+side*7, y+3, x, y+9, ice, a, 2)
+			c:line(x, y-7, x-2, y, WHITE, a, 2)
+			c:line(x-2, y, x+2, y, WHITE, a, 2)
+			c:line(x+2, y, x, y+9, WHITE, a, 2)
+		end
 	end
 	if weapon.hit_time > 0 then
 		local mark = WHITE
@@ -870,7 +863,7 @@ function Hud:killfeed(g, delta: number, top: number, sideWidth: number, hidden: 
 		g:text(x + 12, y + 18, line.killer, 15, if line.mine then Theme.Highlight else WHITE, alpha,
 			"left", left_w, 0, Theme.Bold, true)
 		local at = x + 12 + left_w + 28
-		if line.gun and Arsenal.GUNS[line.gun] then
+		if line.gun and (Arsenal.GUNS[line.gun] or line.gun == "dart") then
 			gear(g, line.pool, line.gun, nil, at - 24, y + 1, 48, 24, alpha)
 		else
 			skullIcon(g, at, y + 13, 0.8)
@@ -945,7 +938,13 @@ function Hud:score(g, top: number): number
  local left=(self.eventEnd or 0)-os.clock()
  local range=self.weapon.player.rangeHud
  if range or left>0 then
- local text=if range then "TRAINING    /    T  RETURN" else tostring(self.eventMult).."× DAMAGE    "..math.ceil(left).."s"
+ local r = self.relic
+ local text = "TRAINING    /    T  RETURN"
+ if not range and r then
+  local label = if r.owner then (if r.owner == self.ctx.online.me then "YOU" else string.sub(r.name,1,(utf8.offset(r.name,14) or (#r.name+1))-1)) .. "  4× DMG"
+   elseif r.phase == "incoming" then r.site .. "  /  RELIC IN" else r.site .. "  /  RELIC"
+  text = label .. "  " .. math.ceil(left) .. "s"
+ end
  g:rect(g.w/2-124,top+6,248,28,Theme.Navy,.92,"tile")
  g:text(g.w/2-124,top+25,text,16,Theme.Accent,1,"center",248,0,Theme.Display)
  top+=35
@@ -1204,12 +1203,34 @@ function Hud:draw(delta: number, camera: Camera)
 		vignette(g, C(0.65, 0.2, 1.0), 0.45 * min(boost * 3, 1), 130)
 	end
 	-- миг укола
+	if player.utility:poisoned() and not player.dead then
+		local left = player.utility.poisonUntil - os.clock()
+		local acid = C(.63,1,.025)
+		local intensity = min(1,left*3) * (.8+.2*math.sin(9*left))
+		g:rect(0,0,g.w,g.h,acid,.085*intensity)
+		for i=1,7 do
+			local size = i*g.h*.022
+			g:rect(0,0,size,g.h,acid,.058*intensity)
+			g:rect(g.w-size,0,size,g.h,acid,.058*intensity)
+			g:rect(0,0,g.w,size,acid,.042*intensity)
+			g:rect(0,g.h-size,g.w,size,acid,.042*intensity)
+		end
+		g:rect(g.w/2-164,g.h*.69,328,30,BLACK,.78,"round")
+		centered(g,`POISONED  {math.ceil(left)}s   /   SPRINT • STAMINA • GADGETS LOCKED`,g.h*.69+20,12,acid)
+	end
 	local flashed = player.utility.flashed
 	if flashed > 0 and not player.dead then
 		g:rect(0, 0, g.w, g.h, C(0.72, 0.25, 1.0), 0.32 * flashed * flashed)
 	end
-	if player.utility.state ~= "target" and not player.utility:holding() then self:scope(g) end
+
 	self:hurt(g, camera)
+	if self.relic and not self.relic.owner and not player.rangeHud and not player.dead then
+		local pos = self.relic.pos
+		local x,y,front = project(g,camera,pos+Vector3.new(0,1,0))
+		if front then
+			g:text(x-65,y,`RELIC  {math.round((player.body.pos-pos).Magnitude)}m`,14,Theme.Highlight,1,"center",130,2,Theme.Bold)
+		end
+	end
 	if player.dead then
 		self:death(g)
 		if player.perks.total > 0 and not Perks.KEEP_AFTER_DEATH then

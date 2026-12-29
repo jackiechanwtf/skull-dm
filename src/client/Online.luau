@@ -1,4 +1,6 @@
+local Node = require(script.Parent.Node)
 local Arena=require(script.Parent.Arena)
+local Dart = require(script.Parent.Dart)
 local Fx=require(script.Parent.Fx)
 -- Связь с сервером: что отправляем о себе и что делаем с тем, что пришло
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -60,6 +62,9 @@ function Online.new(ctx)
 	end)
 	fast.OnClientEvent:Connect(function(data)
 		local list, time = Net.unpack(data)
+		for _, entry in list do
+			if entry.id == self.me then ctx.player.model:set_spree(entry.spree) end
+		end
 		ctx.others:snapshot(list, time)
 	end)
 	ctx.player.on_pick = function(i)
@@ -91,6 +96,24 @@ function Online.new(ctx)
 	ctx.player.utility.on_rope = function(anchor)
 		if self.deployed then
 			event:FireServer("rope", anchor or false)
+		end
+	end
+	ctx.player.utility.onDart = function(info)
+		local vector = info.point-info.origin
+		if vector.Magnitude < .01 then return end
+		if self.deployed then
+			event:FireServer("dart",vector.Unit)
+		elseif ctx.player.rangeHud then
+			local distance = math.min(140,vector.Magnitude)
+			local point = info.origin+vector.Unit*distance
+			self:on_dart(self.me,info.origin,vector.Unit)
+			task.delay(distance/Dart.speed,function()
+				if not ctx.player.rangeHud then return end
+				self:on_dartEnd(self.me,point)
+				if info.target and info.target.dummy and info.distance<=140 then
+					ctx.weapon:hit(info.target,Dart.damage,false,point,false)
+				end
+			end)
 		end
 	end
 	ctx.player.utility.onBlink=function(look)
@@ -141,8 +164,8 @@ function Online:look()
 	event:FireServer("look", Config.values.skin, Config.values.gun_skin, Skins.wear())
 end
 
-function Online:open_case(amount: number, request: number)
-	event:FireServer("open_case", amount, request)
+function Online:open_case(amount: number, request: number, collection: string?)
+	event:FireServer("open_case", amount, request, collection)
 end
 
 function Online:on_case_result(ok, index, rarity, refund, effect, drops, request)
@@ -161,10 +184,6 @@ end
 
 function Online:equip(slot: number, id: string)
 	event:FireServer("equip", slot, id)
-end
-
-function Online:mod_buy(gun: string, mod: string)
-	event:FireServer("mod_buy", gun, mod)
 end
 
 -- mod = nil снимает обвес с этого места
@@ -244,7 +263,18 @@ function Online:sync_settings(delta: number)
 end
 
 function Online:step(delta: number)
+	for id,dart in self.darts or {} do
+		local from = dart.pos
+		local _,done = Dart.advance(self.ctx.player.world,dart,{},delta,0)
+		Fx.streak(from,dart.pos,Color3.new(.63,1,.03),.033,.065)
+		if done then self.darts[id] = nil end
+	end
 	self:sync_settings(delta)
+	if self.crystal then
+		local now = os.clock()
+		local pos = self.ctx.hud.relic.pos + Vector3.new(0,.16*math.sin(3*now),0)
+		self.crystal:render(CFrame.new(pos)*CFrame.Angles(0,now*1.7,0),workspace)
+	end
 	local player, weapon = self.ctx.player, self.ctx.weapon
 	self.send_left -= delta
 	if not self.deployed or self.waiting or player.dead or self.send_left > 0 then
@@ -252,6 +282,8 @@ function Online:step(delta: number)
 	end
 	self.send_left = math.max(self.send_left + SEND, 0)
 	local flags = if player.mantle then Net.MANTLE else 0
+	if player.model.trick == "flip" then flags += Net.FLIP end
+	if player.model.trick == "roll" then flags += Net.ROLL end
 	if player.sliding then
 		flags += Net.SLIDE
 	end
@@ -301,7 +333,7 @@ function Online:on_welcome(id: number, roster, skulls, bots_fire: boolean, crate
 end
 
 -- Банк черепов, купленное и лодаут
-function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, loaded: boolean, mods_owned, mods, settings, skins, pity)
+function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, loaded: boolean, mods_owned, mods, settings, skins, pity, weaponXP)
 	-- сохранённые настройки и скины берём один раз, при заходе; потом главный тот, кто играет
 	if loaded and not self.settings_ready then
 		self.settings_ready = true
@@ -319,6 +351,7 @@ function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, 
 		profile.skins[key] = true
 	end
 	profile.pity = pity or 0
+	profile.weaponXP = weaponXP or {}
 	profile.mods = mods or {}
 	table.clear(profile.mods_owned)
 	for _, key in mods_owned or {} do
@@ -338,6 +371,34 @@ function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, 
 end
 
 -- чужая граната: дальше она летит у нас точно так же
+function Online:on_dart(id,origin,dir)
+	local other = self.ctx.others.actors[id]
+	if other then other.dartTime = .09 end
+	self.darts = self.darts or {}
+	self.darts[id] = {pos=origin,dir=dir,left=140}
+end
+
+function Online:on_dartEnd(id,point,victim)
+	if self.darts then self.darts[id] = nil end
+	Fx.flash(point,.19,Color3.new(.54,1,.05),.16)
+	if victim and id == self.me then
+		local target = self.ctx.others.actors[victim]
+		if target then target.blink = 0 end
+		local w = self.ctx.weapon
+		w.hit_time,w.hit_head,w.hit_shield = .23,false,false
+	end
+end
+
+function Online:on_poison(duration)
+	local p = self.ctx.player
+	if p.dead then return end
+	local flash = p.utility.flashed
+	p.utility:cancel()
+	p.utility.flashed = flash
+	p.utility.poisonUntil = os.clock()+duration
+	p.sprinting = false
+end
+
 function Online:on_orb(origin,velocity,id)
 	local orb = self.ctx.flash:throw(origin,velocity,true)
 	if id == self.me then self.ctx.player.utility.flightOrb = orb end
@@ -357,9 +418,33 @@ function Online:on_blink(id,from,dst)
  end
  for _,at in {from,dst} do Fx.lightning(at,Color3.fromRGB(59,201,255),3) end
 end
-function Online:on_modifier(mult,duration)
- self.ctx.hud.eventMult=mult self.ctx.hud.eventEnd=os.clock()+duration
+function Online:on_relic(r, duration)
+	local hud = self.ctx.hud
+	hud.relic, hud.eventEnd = r, os.clock() + (duration or 0)
+	if self.crystal then self.crystal:destroy() self.crystal = nil end
+	if not r then return end
+	if r.owner then
+		hud:feed(r.name .. " took the relic!  4× DAMAGE", r.owner == self.me)
+		return
+	end
+	local root = Node.new()
+	self.crystal = root
+	local gold = Color3.fromRGB(255,187,49)
+	for i=0,7 do
+		local shard = Node.box(root,Vector3.new(.23,.05,.05),Vector3.zero,gold)
+		shard.cf = CFrame.Angles(0,0,i*math.pi/4)*CFrame.new(0,.41,0)
+		shard.material = Enum.Material.Neon
+	end
+	if r.phase == "live" then
+		local core = Node.box(root,Vector3.new(.34,.34,.34),Vector3.zero,Color3.fromRGB(255,244,171))
+		core.cf = CFrame.Angles(.65,0,.785)
+		core.material = Enum.Material.Neon
+		Fx.flash(r.pos,.9,gold,.4)
+	else
+		hud:feed("Relic incoming at " .. r.site .. " in 10s")
+	end
 end
+
 function Online:on_arena(id)
  self.arena=id
  if self.deployed then Arena.show(self.ctx.player.world,id) end
@@ -394,6 +479,11 @@ end
 
 function Online:on_scores(list)
 	self.scores = list
+end
+
+function Online:on_spree(message)
+	self.ctx.hud:say(message)
+	self.ctx.hud:feed(message, true)
 end
 
 function Online:on_feed(text: string)
@@ -461,6 +551,10 @@ function Online:on_vitals(hp: number, shield: number, reason: string?)
 	if reason == "kill" or reason == "kill_part" then
 		player:on_kill(reason == "kill_part")
 	end
+end
+
+function Online:on_crack()
+	self.ctx.weapon.crack = .42
 end
 
 function Online:on_hurt(hp: number, shield: number, from: Vector3?, broke: boolean, hp_hit: boolean)

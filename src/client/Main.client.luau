@@ -394,10 +394,6 @@ local function frame(delta: number)
 	local jumped = (player.body.pos - prev_pos).Magnitude > 3
 	local pos = if jumped then player.body.pos else prev_pos:Lerp(player.body.pos, alpha)
 	local turn = prev_model:Lerp(player.model_cf, alpha)
-	-- персонаж занимает пол-экрана: если он отстаёт от камеры хоть на шаг физики, это ощущается как лаг мыши
-	if player.follow_camera and math.abs(Mathx.angle_difference(player.model_yaw, player.yaw)) < 0.5 then
-		turn = Mathx.rotY(player.yaw)
-	end
 	local pivot = CFrame.new(pos) * CFrame.new(0, Mathx.lerp(prev_pivot, player.pivot_y, alpha), 0) * Mathx.euler(player.pitch, player.yaw, 0)
 	local view, fov = menu:camera(delta, weapon:camera_cframe(pivot), weapon.cam_fov)
 	if finale.active then

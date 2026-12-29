@@ -213,7 +213,7 @@ function Progress:on_kill(attacker, victim, how)
 		return
 	end
 	local stats = attacker.profile.stats
-	attacker.run = (attacker.run or 0) + 1
+	if attacker.alive then attacker.run = (attacker.run or 0) + 1 end
 	stats.kills += 1
 	stats.streak = max(stats.streak, attacker.run)
 	self:xp(attacker, Meta.XP.kill, "ELIMINATION")
@@ -241,12 +241,14 @@ function Progress:on_kill(attacker, victim, how)
 	if has(flags, Net.WALL) then
 		self:count(attacker, "wall", 1)
 	end
-	if attacker.run % 3 == 0 then
+	if attacker.alive and attacker.run % 3 == 0 then
 		self:xp(attacker, Meta.XP.streak * min(attacker.run // 3, 4), `{attacker.run} KILL STREAK`)
 		self:count(attacker, "streaks", 1)
 	end
-	if attacker.run % 5 == 0 then
-		self.match.send.all("feed", `{attacker.name} is on a {attacker.run} kill streak`)
+	if attacker.alive and attacker.run % 5 == 0 then
+		local titles = { "is on a Killing Spree", "is Dominating", "is Unstoppable", "is Wicked Sick", "is Godlike", "is Beyond Godlike" }
+		local title = titles[min(attacker.run // 5, #titles)]
+		self.match.send.all("spree", `{attacker.name} {title}!  ×{attacker.run}`)
 	end
 end
 

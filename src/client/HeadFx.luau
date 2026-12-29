@@ -495,4 +495,31 @@ function HeadFx.aurora(anchor)
 	end
 end
 
+function HeadFx.pulse(anchor)
+	local bars = {}
+	for i=1,20 do bars[i] = block(anchor,V(.012,.01,.012),C(.08,1,.79),true) end
+	return function(t)
+		for i,b in bars do
+			local a = TAU*i/20
+			local amp = .018+.17*math.max(0,cos(a*2-t*4))^10
+			b.size = V(.015,amp,.015)
+			at(b,.25*cos(a),.31+amp*.5,.25*sin(a))
+		end
+	end
+end
+
+function HeadFx.singularity(anchor)
+	local core = block(anchor,V(.087,.087,.087),C(.025,0,.04))
+	local sparks = {}
+	for i=1,16 do sparks[i]=block(anchor,V(.011,.011,.085),C(1,.04,.16),true) end
+	return function(t)
+		local center = CFrame.new(0,.4+.022*sin(3*t),0)
+		core.cf = center*CFrame.Angles(t,t*2,.7)
+		for i,spark in sparks do
+			local tilt = if i%2==0 then .51 else -.51
+			spark.cf = center*CFrame.Angles(0,t,tilt)*CFrame.Angles(0,i*TAU/16+t*tilt*5,0)*CFrame.new(.196,0,0)
+		end
+	end
+end
+
 return HeadFx

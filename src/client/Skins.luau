@@ -43,6 +43,11 @@ Skins.CHARACTERS = {
 	set("Gold Reaper", "Reward: reach level 25.", { level = 25 }, full("gold")),
 }
 
+for _, outfit in require(script.Parent.Sweat) do
+	table.insert(Skins.CHARACTERS,set(outfit.name,outfit.about,
+		{case=outfit.case,level=outfit.level,collection=outfit.collection},full(outfit.id)))
+end
+
 Skins.GUNS = {
 	{ name = "Standard" },
 	{ name = "Gold", price = 20, metal = C(0.9, 0.66, 0.16), accent = C(1.0, 0.88, 0.45), wood = C(0.11, 0.085, 0.07), shine = true },
@@ -236,7 +241,13 @@ function Skins.gun()
 	return Skins.GUNS[math.clamp(Config.values.gun_skin, 1, #Skins.GUNS)]
 end
 
+local mastery = {
+	kintsugi = { metal=C(.055,.058,.067), wood=C(.22,.045,.06), mod=C(.11,.11,.14), accent=C(1,.68,.19), shine=true },
+	prism = { metal=C(.68,.84,.93), wood=C(.11,.17,.35), mod=C(.25,.37,.57), accent=C(.39,.95,1), shine=true },
+	eclipse = { metal=C(.052,.026,.097), wood=C(.14,.02,.08), mod=C(.095,.03,.13), accent=C(1,.045,.15), glow=true },
+}
 local function paint(node, look, hands: Color3)
+	look = mastery[node.finish] or look
 	for _, child in node.children do
 		if not child.size then
 			paint(child, look, hands) -- затвор, крышка и другие подвижные группы

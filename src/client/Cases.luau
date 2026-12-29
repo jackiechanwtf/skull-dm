@@ -43,10 +43,10 @@ function Cases.style(rarity: string)
 end
 
 -- номера наборов этой редкости
-function Cases.pool(rarity: string): { number }
+function Cases.pool(rarity: string, collection: string?): { number }
 	local out = {}
 	for i, look in Skins.CHARACTERS do
-		if look.case == rarity then
+		if look.case == rarity and look.collection == collection then
 			table.insert(out, i)
 		end
 	end
@@ -75,7 +75,7 @@ local function effect_of(rng: Random): string
 end
 
 -- Один бросок без гарантии: номер набора, его редкость и эффект, если повезло
-function Cases.pick(rng: Random): (number, string, string?)
+function Cases.pick(rng: Random, collection: string?): (number, string, string?)
 	local roll = rng:NextNumber() * 100
 	local rarity = Cases.ODDS[1].id
 	for _, entry in Cases.ODDS do
@@ -85,7 +85,7 @@ function Cases.pick(rng: Random): (number, string, string?)
 			break
 		end
 	end
-	local pool = Cases.pool(rarity)
+	local pool = Cases.pool(rarity,collection)
 	local index = pool[math.min(math.floor(rng:NextNumber() * #pool) + 1, #pool)]
 	local effect = if rng:NextNumber() * 100 < Cases.UNUSUAL then effect_of(rng) else nil
 	return index, rarity, effect
@@ -93,8 +93,8 @@ end
 
 -- Открытие кейса. dry: сколько до этого открыли подряд без аньюжки.
 -- Возвращает набор, редкость, эффект и новый счётчик
-function Cases.roll(rng: Random, dry: number): (number, string, string?, number)
-	local index, rarity, effect = Cases.pick(rng)
+function Cases.roll(rng: Random, dry: number, collection: string?): (number, string, string?, number)
+	local index, rarity, effect = Cases.pick(rng,collection)
 	if not effect and dry >= Cases.PITY - 1 then
 		effect = effect_of(rng)
 	end

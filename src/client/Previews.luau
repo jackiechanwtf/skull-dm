@@ -177,6 +177,9 @@ local function gadget(kind: string)
 	local steel, dark = C(0.82, 0.88, 0.95), C(0.22, 0.27, 0.36)
 	if kind == "potion" then
 		Guns.potion(root, Stickman.SKIN)
+	elseif kind == "dart" then
+		Guns.dart(root)
+		root.cf = CFrame.Angles(0,rad(72),rad(-12))
 	elseif kind == "stim" then
 		Guns.syringe(root).node.visible = true
 		root.cf = CFrame.Angles(0, 0, rad(18))
@@ -221,7 +224,7 @@ local v=viewport(parts,1,{-14,.12})
  return v
 end
 function Previews.icon(kind: string, mods, aspect: number, silhouette: boolean?)
-	local gun = kind ~= "blink" and kind ~= "grapple" and kind ~= "flash" and kind ~= "stim" and kind ~= "potion"
+	local gun = kind ~= "dart" and kind ~= "blink" and kind ~= "grapple" and kind ~= "flash" and kind ~= "stim" and kind ~= "potion"
 	local root = if gun then Armory.model(kind, mods or {}, if silhouette then 1 else nil) else gadget(kind)
 	local list = collect(root, function(node) return node.role ~= "hand", true end)
 	local white = C(1, 1, 1)

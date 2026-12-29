@@ -297,6 +297,7 @@ return function(Menu, kit)
 	-- открыть кейс из гардероба, сразу с нужным набором на персонаже
 	local function to_case(menu, index: number)
 		menu:open_page("cases")
+		menu.case.collection = Skins.CHARACTERS[index].collection
 		menu.case.peek = index
 		menu:preview_skin()
 		menu:rebuild()
@@ -310,7 +311,7 @@ return function(Menu, kit)
 			return y
 		end
 		local style = Cases.style(Skins.set_rarity(index))
-		bold(label(screen, "Available as a full outfit in Skin Cases", 14, style.color, 56, y, 434, 18))
+		bold(label(screen, if look.collection then "Available in the Sweat Case" else "Available in the Skin Case", 14, style.color, 56, y, 434, 18))
 		y += 22
 		menu:button(screen, 56, y, 434, 40, `Preview {look.name} in cases`, function()
 			to_case(menu, index)
@@ -664,7 +665,7 @@ local function rank(i: number): number
 		menu.caseRequest = (menu.caseRequest or 0) + 1
 		case.request, case.wait = menu.caseRequest, 0
 		case.batch = min(case.amount - #case.results, Cases.BATCH)
-		menu.ctx.online:open_case(case.batch, case.request)
+		menu.ctx.online:open_case(case.batch, case.request, case.collection)
 	end
 
 	function Menu:open_case()
@@ -677,7 +678,7 @@ local function rank(i: number): number
 			self:rebuild()
 			return
 		end
-		local order = { state = "waiting", amount = amount, results = {}, refunds = 0,
+		local order = { state = "waiting", collection = case.collection, amount = amount, results = {}, refunds = 0,
 			skulls = profile.skulls - Cases.PRICE * amount, before = table.clone(profile.skins), dry = profile.pity }
 		self.case = order
 		send_batch(self, order)
@@ -728,7 +729,7 @@ local function rank(i: number): number
 			end
 			local a, kind
 			for _ = 1, 40 do
-				a, kind = Cases.pick(rng)
+				a, kind = Cases.pick(rng,case.collection)
 				if not taken[a] then
 					break
 				end
@@ -905,9 +906,15 @@ local function rank(i: number): number
 			rail.Active = true
 			Theme.glass(rail, 22)
 			title(rail, "CASES", 28, 19, 16, 170, 44)
-			self:button(rail, 12, 78, 184, 54, Cases.NAME, function()
-				if not busy then case.filter = nil self:rebuild() end
-			end, 17, "center", true)
+			for i,name in {Cases.NAME,"SWEAT CASE"} do
+				local collection = if i==2 then "sweat" else nil
+				self:button(rail,12,65+(i-1)*47,184,42,name,function()
+					if busy then return end
+					self.case = {state="idle",collection=collection,odds=case.odds,amount=1}
+					self:preview_skin()
+					self:rebuild()
+				end,16,"center",case.collection==collection)
+			end
 			label(rail, "FILTER CONTENTS", 12, MUTED, 22, 166, 160, 24)
 			local function filter(n, text, id)
 				self:button(rail, 12, 200 + n*48, 184, 41, text, function()
@@ -926,7 +933,7 @@ local function rank(i: number): number
 		self:mountBack(panel)
 		local unusual = Cases.style("unusual")
 		local gap = if Input.touch then 24 else 0
-		title(panel, Cases.NAME, 28, 24 + gap, 15, 202, 46)
+		title(panel, if case.collection then "SWEAT CASE" else Cases.NAME, 25, 24 + gap, 15, 202, 46)
 		
 		-- банк
 		local bank = frame(panel, 394, 10, 178, 56, Theme.Raised, 0.12)
@@ -958,7 +965,8 @@ local function rank(i: number): number
 			else
 				-- витрина: несколько наборов из кейса
 				drops = {}
-				for _, wanted in SHOWCASE do
+				local showcase = if case.collection then {"Hush","Breach","Lane Eight","Pacer","Zero Ping"} else SHOWCASE
+				for _, wanted in showcase do
 					for i, look in Skins.CHARACTERS do
 						if look.name == wanted then
 							table.insert(drops, { index = i, rarity = look.case })
@@ -1037,7 +1045,7 @@ local function rank(i: number): number
 		local owned = if busy then case.before else profile.skins
 		local inside, have, total = {}, 0, 0
 		for _, tier in Cases.ODDS do
-			local pool = Cases.pool(tier.id)
+			local pool = Cases.pool(tier.id,case.collection)
 			for _, i in pool do
 				local mine = Skins.owns_set(owned, i)
 				total += 1
@@ -1051,14 +1059,14 @@ local function rank(i: number): number
 		bold(label(panel, "Collection    "..have.." / "..total, 14, ACCENT, 24, y, 238, 20))
 		local compact = y > 200
 		local step = if compact then 100 else 162
-		local grid = self:card_list(panel, "case/"..(case.filter or "all")..tostring(compact), 20, y+26, 675, 430-y, ceil(#inside/5)*step)
+		local grid = self:card_list(panel, "case/"..(case.collection or "classic")..(case.filter or "all")..tostring(compact), 20, y+26, 675, 430-y, ceil(#inside/5)*step)
 		if #inside == 0 then label(grid,"No matching sets",16,MUTED,0,20,670,30,"center") end
 		for n, entry in inside do
 			local i = entry.index
 			local chosen = case.peek == i
 			local tile = self:button(grid, (n-1)%5*135, (n-1)//5*step, 128, step-6, "", function()
 				if busy then return end
-				self.case = {state="idle", peek=if chosen then nil else i, amount=case.amount, odds=case.odds, filter=case.filter}
+				self.case = {state="idle", collection=case.collection, peek=if chosen then nil else i, amount=case.amount, odds=case.odds, filter=case.filter}
 				self:preview_skin()
 				self:rebuild()
 			end, 14, "left", chosen)

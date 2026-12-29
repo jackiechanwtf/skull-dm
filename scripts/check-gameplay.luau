@@ -1,0 +1,155 @@
+local load = require("./test-runtime")
+local roblox = require("@lune/roblox")
+local fs = require("@lune/fs")
+local V, CF = roblox.Vector3, roblox.CFrame
+math.randomseed(911)
+local skins, cases = load("Skins"),load("Cases")
+local model = load("Stickman").new()
+local rng = { NextNumber = function() return math.random() end }
+for _, group in {"classic","sweat"} do
+	local collection = if group=="classic" then nil else group
+	for _,tier in cases.ODDS do assert(#cases.pool(tier.id,collection)>0) end
+	for i=1,300 do
+		local id,_,effect = cases.roll(rng,19,collection)
+		assert(skins.CHARACTERS[id].collection == collection and effect)
+	end
+end
+for i=19,#skins.CHARACTERS do
+	for _,effect in {"pulse","singularity"} do
+		model:wear(skins.look(i,{effect=effect}))
+		for _,kind in {"flip","roll"} do
+			model:acrobat(kind)
+			for j=1,60 do model:animate(1/60,V.new(0,0,-10),0,0,1) end
+			assert(not model.trick)
+		end
+		model:set_spree(3)
+		model:set_spree(0)
+	end
+end
+assert(#skins.earned(50) == #skins.earned(29)+3)
+print("Cases, outfits, effects and acrobatics passed")
+local dart = load("Dart")
+assert(math.abs(dart.speed-129.6)<.001)
+local world = load("World").new()
+local target = {pos=V.new(0,0,-4),alive=true,deployed=true}
+for _,blocked in {false,true} do
+	if blocked then world:add(CF.new(0,0,-2),V.new(3,3,.1)) end
+	local hit,done = dart.advance(world,{pos=V.zero,dir=V.new(0,0,-1),left=140},{target},.1,3)
+	assert(done and (hit==target)~=blocked)
+end
+local net=load("Net")
+local row={pos=V.zero,id=33,yaw=0,pitch=0,model_yaw=0,flags=net.ROLL+net.MANTLE,slot=3,lean=0,hp=100,shield=100,max_hp=100,max_shield=100,run=25}
+local decoded=net.unpack(net.pack({row},1,1,1))[1]
+assert(decoded.slot==3 and decoded.spree==5 and decoded.flags==row.flags)
+print("Dart sweep, obstruction and net roundtrip passed")
+local Match=load("Match")
+local city=roblox.Instance.new("Folder")
+for _,file in fs.readDir("map") do
+	if file:match("rbxmx$") then
+		local root=roblox.deserializeModel(fs.readFile("map/"..file))[1]
+		for _,part in root:GetDescendants() do
+			if part:IsA("BasePart") then part.Position=part.CFrame.Position end
+		end
+		root.Parent=city
+	end
+end
+local map=load("Map")(city)
+for arena=1,5 do
+	local match=setmetatable({world=map,time=55,arena=arena,nextEvent=55,actors={},send={all=function() end}},Match)
+	match:step_relic()
+	assert(match.relic,"missing relic on arena "..arena)
+	print(match.relic.site,match.relic.pos)
+	match.time=65
+	match:step_relic()
+	assert(match.relic.phase=="live")
+	match.actors[1]={kind="player",id=9,pos=match.relic.pos+V.new(.1,0,0),alive=true,deployed=true}
+	match:step_relic()
+	assert(match.relic.owner==9 and match.relic.ends==80)
+	match.time=80
+	match:step_relic()
+	assert(not match.relic)
+end
+print("All relic sites and timers passed")
+
+local Profiles = load("Profiles")
+local mods = load("Mods")
+local saved
+local profiles = Profiles.new()
+profiles.store = {
+	UpdateAsync=function(_,_,write) saved=write() end,
+	GetAsync=function() return saved end,
+}
+local profile = Profiles.blank()
+profile.loaded, profile.dirty, profile.persistent = true,true,true
+profile.weaponXP.rifle = mods.threshold(#mods.track("rifle"))
+profile.mods.rifle = {finish="eclipse",sight="scope"}
+profile.mods.shotgun = {finish="eclipse",sight="reddot"}
+profiles:save(7,profile,true)
+local restored = Profiles.blank()
+profiles:load(7,restored,function() end)
+assert(restored.mods.rifle.finish=="eclipse" and restored.mods.rifle.sight=="scope")
+assert(next(restored.mods.shotgun)==nil)
+assert(restored.weaponXP.rifle==profile.weaponXP.rifle)
+local sent = {}
+local function record(_,event)
+	sent[event] = (sent[event] or 0)+1
+end
+local match=setmetatable({
+	time=10, nextEvent=100, world=load("World").new(), darts={}, actors={},
+	send={to=record, all=function() end, others=function() end},
+	progress={on_kill=function() end},drop_skull=function() end,
+},Match)
+local function actor(id,z)
+	local a={kind="player",id=id,player={UserId=id},pos=V.new(0,0,z),flags=0,alive=true,deployed=true,
+		safe=0,hp=100,shield=100,max_hp=100,max_shield=100,kills=0,perks={stack=function() return 0 end},
+		profile=Profiles.blank()}
+	a.profile.loaded=true
+	match.actors[id]=a
+	return a
+end
+local me,other=actor(1,0),actor(2,-7)
+match:message(me.player,"dart",V.new(0,0,-1))
+match:message(me.player,"dart",V.new(0,0,-1))
+assert(#match.darts==1)
+match:worldStep(.1)
+assert(other.shield==65 and other.poisonUntil==14 and sent.poison==1)
+match:message(other.player,"stim")
+assert(not other.stim_at)
+match.time=14
+match:message(other.player,"stim")
+assert(other.stim_at==14)
+match.relic={owner=me.id,ends=29}
+match:damage(other,20,me,me.pos,{gun="rifle"})
+assert(other.hp==85 and other.shield==0 and sent.crack==1)
+match:damage(me,20,other,other.pos,{gun="rifle"})
+assert(me.shield==80)
+match.time=29
+match:damage(other,10,me,me.pos,{gun="rifle"})
+assert(other.hp==75)
+match:kill({pos=V.zero,kind="bot"},me,me.pos,{gun="rifle"})
+assert(me.profile.weaponXP.rifle==100 and me.profile.mods_owned["rifle:wrap"] and sent.toast==1)
+match:mods_message(me,"mod_equip","rifle","sight","scope")
+assert(not me.profile.mods.rifle)
+match:mods_message(me,"mod_equip","rifle","grip","wrap")
+assert(me.profile.mods.rifle.grip=="wrap")
+print("Server damage, poison, kill XP, unlock gating and profile roundtrip passed")
+
+local progress = load("Progress").new(match)
+progress.xp = function() end
+progress.count = function() end
+local messages = {}
+match.send.all = function(event, text)
+	if event == "spree" then table.insert(messages, text) end
+end
+me.name, me.run = "Tracer7", 0
+for n = 1, 12 do
+	progress:on_kill(me, {kind="bot"}, {gun="rifle"})
+	assert(#messages == n // 5)
+end
+assert(messages[1]:find("Tracer7 is on a Killing Spree") and messages[2]:find("Dominating"))
+progress:on_kill(nil, me, nil)
+assert(me.run == 0 and me.profile.stats.streak == 12)
+me.alive = false
+progress:on_kill(me, {kind="bot"}, {gun="rifle"})
+assert(me.run == 0 and #messages == 2)
+print("Spree announcements, death reset and delayed kills passed")
