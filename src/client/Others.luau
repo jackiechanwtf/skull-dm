@@ -401,14 +401,12 @@ function Actor:take_damage(amount: number)
 	end
 	local soaked = min(self.shield, amount)
 	self.shield -= soaked
-	self.hp = max(self.hp - (amount - soaked), 0)
-	self.hold = 0.45
+	-- Only a death event or a dead snapshot can put a remote actor down.
+	self.hp = max(self.hp - (amount - soaked), 1)
+	self.hold = 0.16
 	self.blink_color = if soaked > 0 then C(0.2, 0.75, 1.0) else C(1, 1, 1)
 	self.blink = 0
 	self.show_bars(self.shield / self.max_shield, self.hp / self.max_hp, self.seen, self.max_shield, self.max_hp)
-	if self.hp <= 0 then
-		self.owner:fall(self)
-	end
 end
 
 -- Все, по кому сейчас можно попасть

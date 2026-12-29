@@ -8,16 +8,16 @@ local Rules = {
 	RESPAWN_TIME = 3.0,
 	BOT_RESPAWN = 6.0,
 
-	RIFLE_DAMAGE = 26,
+	RIFLE_DAMAGE = 24,
 	RIFLE_DELAY = 0.105,
 
 	SG_DELAY = 0.9,
 	SG_PELLETS = 10,
-	SG_PELLET_DAMAGE = 19,
+	SG_PELLET_DAMAGE = 17,
 	SG_FULL_RANGE = 2.5,
 	SG_HALF_RANGE = 6.0,
 
-	ZONE = { head = 2.0, body = 1.0, limb = 0.75 },
+	ZONE = { head = 1.5, body = 1.0, limb = 0.75 },
 
 	-- взрывы: себя задевает слабее, и всех подбрасывает (ракетный прыжок)
 	SELF_BLAST = 0.3,
@@ -35,7 +35,7 @@ local Rules = {
 	GUARD_REGEN = 20.0,
 
 	CRATE_HP = 90,
-	CRATE_RESPAWN = 45.0,
+	CRATE_RESPAWN = 75.0,
 	MUD_SPEED = 0.55, -- во столько раз медленнее в трясине
 
 	POTION_SHIELD = 25,

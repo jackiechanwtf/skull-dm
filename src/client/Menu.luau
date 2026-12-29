@@ -483,6 +483,8 @@ function Menu:pause()
 end
 
 function Menu:resume()
+	self:set_preview(false)
+	self.page = ""
 	self.state = "game"
 	Config.locked = false
 	self:show("")
@@ -539,6 +541,7 @@ function Menu:open_page(name: string, keep: boolean?)
 		end
 		self:set_closet(self.closet)
 	elseif name == "cases" then
+		self.caseX = nil
 		self.case = { state = "idle" }
 		if self.state == "main" then
 			self.ctx.weapon:equip(1)
@@ -605,6 +608,7 @@ function Menu:camera(delta: number, game_view: CFrame, game_fov: number): (CFram
 	if not armory then
 		self.armory:hide()
 	end
+	if self.state == "game" then return game_view, game_fov end
 	if self.previewing then
 		local k = 1 - exp(-10 * delta)
 		self.cam = self.cam:Lerp(self.ctx.weapon:rig_cframe(), k)
@@ -913,7 +917,7 @@ function Menu:reset_tab()
 	local groups = {
 		game = { "aim_view", "sens", "aim_sens", "invert_y", "outline", "bots_fire" },
 		aim = { "cross_unified", "cross_dynamic", "crosshair", "cross_size", "cross_gap", "cross_width", "cross_dot", "cross_outline" },
-		camera = { "cam_distance", "cam_side", "cam_height", "cam_shoulder", "fov", "shake" },
+		camera = { "cam_distance", "cam_side", "cam_height", "cam_shoulder", "fov", "shake", "aspect" },
 		video = { "shadows", "bloom", "show_fps" },
 		sound = { "vol_master", "vol_weapon", "vol_hits", "vol_moves", "vol_ui" },
 	}
@@ -1276,8 +1280,8 @@ function Menu:mountBack(panel)
 			self.tab=self.previousTab or "game"
 			self:set_preview(false)
 			self:rebuild()
-		elseif self.page=="cases" and self.case and self.case.state=="done" and #self.case.results>1 then
-			self.case={state="idle"}
+		elseif self.page=="cases" and self.case and (self.case.peek or self.case.state=="done") then
+			self.case={state="idle", filter=self.case.filter, odds=self.case.odds, amount=self.case.amount}
 			self:preview_skin()
 			self:rebuild()
 		else
@@ -1738,10 +1742,11 @@ function Menu:build_settings(screen)
 		end
 		self:choice_row(p,87,"Shoulder","cam_shoulder",{-1,1},{"Left","Right"},150)
 		self:slider_row(p,144,"Distance","cam_distance",1.5,6,.1,"%.1f m",145)
-		self:slider_row(p,192,"Side offset","cam_side",0,2,.05,"%.2f m",145)
-		self:slider_row(p,240,"Height","cam_height",-.3,1,.05,"%.2f m",145)
-		self:slider_row(p,288,"Field of view","fov",65,100,1,"%d",145)
-		self:slider_row(p,336,"Shake","shake",0,1.5,.05,"%",145)
+		self:slider_row(p,187,"Side offset","cam_side",0,2,.05,"%.2f m",145)
+		self:slider_row(p,230,"Height","cam_height",-.3,1,.05,"%.2f m",145)
+		self:slider_row(p,273,"Field of view","fov",65,100,1,"%d",145)
+		self:slider_row(p,316,"Shake","shake",0,1.5,.05,"%",145)
+		self:choice_row(p,354,"Stretch","aspect",{0,1,2,3},{"Native","16:10","4:3","5:4"},119)
 		action(self,host,24,493,164,43,"RESET CAMERA",reset,"dark",15)
 		action(self,host,322,493,174,43,"DONE",close,"hot",18)
 		return

@@ -166,6 +166,63 @@ function Canvas:circle(x: number, y: number, r: number, color: Color3, alpha: nu
 	set(item, "BackgroundTransparency", 1 - (alpha or 1))
 end
 
+-- Two clipped circular strokes. Only the gradient turns, so the track
+-- never accumulates opacity at the joints between line segments.
+local function ringStroke(parent, offset, width, tint, transparency)
+	local disc = Instance.new("Frame")
+	disc.BackgroundTransparency = 1
+	disc.BorderSizePixel = 0
+	disc.Size = UDim2.fromOffset(36, 36)
+	disc.Position = UDim2.fromOffset(offset, 4)
+	disc.Parent = parent
+	local round = Instance.new("UICorner")
+	round.CornerRadius = UDim.new(1, 0)
+	round.Parent = disc
+	local edge = Instance.new("UIStroke")
+	edge.Thickness = width
+	edge.Color = tint
+	edge.Transparency = transparency
+	edge.Parent = disc
+	return edge
+end
+
+function Canvas:actionRing(fraction, tint)
+	local item = self:rect(-22, -22, 44, 44, tint, 0, "actionRing")
+	if not item.halves then
+		item.halves = {}
+		ringStroke(item.object, 4, 2, Color3.fromRGB(113, 127, 141), .46)
+		local mask = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0),
+			NumberSequenceKeypoint.new(.495, 0),
+			NumberSequenceKeypoint.new(.505, 1),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		for i = 1, 2 do
+			local x = if i == 1 then 22 else 0
+			local clip = Instance.new("Frame")
+			clip.BackgroundTransparency = 1
+			clip.Size = UDim2.fromOffset(22, 44)
+			clip.Position = UDim2.fromOffset(x, 0)
+			clip.ClipsDescendants = true
+			clip.ZIndex = 2
+			clip.Parent = item.object
+			local edge = ringStroke(clip, 4 - x, 2.5, tint, 0)
+			local gradient = Instance.new("UIGradient")
+			gradient.Transparency = mask
+			gradient.Parent = edge
+			item.halves[i] = {clip = clip, edge = edge, gradient = gradient}
+		end
+	end
+	local degrees = math.clamp(fraction, 0, 1) * 360
+	for i, half in item.halves do
+		local start = (i - 1) * 180
+		half.clip.Visible = degrees > start
+		half.edge.Color = tint
+		half.gradient.Enabled = degrees < start + 180
+		half.gradient.Rotation = math.clamp(degrees, start, start + 180)
+	end
+end
+
 function Canvas:arc(x: number, y: number, r: number, from: number, to: number, steps: number, color: Color3, alpha: number?, width: number)
 	local count = math.max(2, math.ceil(steps * math.min(math.abs(to - from) / (math.pi * 2) * 1.5, 1)))
 	local px, py = x + math.cos(from) * r, y + math.sin(from) * r

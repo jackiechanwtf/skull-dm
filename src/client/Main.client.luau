@@ -325,9 +325,45 @@ end
 
 local ticks = 0
 
+-- The 3D world fills the viewport, while the HUD stays at native resolution.
+local ratios = {16/10, 4/3, 5/4}
+local function framing(size, aspect)
+	local target = ratios[aspect]
+	if not target or size.X <= 0 or size.Y <= 0 then return 1 end
+	return math.clamp(target * size.Y / size.X, .5, 1)
+end
+
+local function framedFov(fov, scale)
+	if scale == 1 then return fov end
+	return math.deg(2 * math.atan(math.tan(math.rad(fov) * .5) * scale))
+end
+
+-- Keep the physical camera and aim basis rigid. A narrower vertical FOV
+-- magnifies both axes. Cancel only the vertical magnification at render time.
+local function stretchedView(base, scale)
+	if scale == 1 then return base end
+	return base * CFrame.new(0,0,0, 1,0,0, 0,scale,0, 0,0,1)
+end
+
+local function presentCamera(base, fov, scale)
+	camera.Focus = base
+	camera.FieldOfView = math.clamp(framedFov(fov, scale), 1, 120)
+	camera.CFrame = stretchedView(base, scale)
+	if scale ~= 1 then
+		-- Reject a misaligned projection on the same frame, including after a resize.
+		local p = camera:WorldToViewportPoint(base.Position + base.LookVector * 12)
+		local size = camera.ViewportSize
+		if not (p.Z > 0 and math.abs(p.X-size.X*.5) <= 2 and math.abs(p.Y-size.Y*.5) <= 2) then
+			camera.CFrame = base
+			camera.FieldOfView = math.clamp(fov, 1, 120)
+		end
+	end
+end
+
 local function frame(delta: number)
 	delta = math.min(delta, 0.1)
 	menu:resize(camera.ViewportSize)
+	weapon.frameScale = framing(camera.ViewportSize, Config.values.aspect)
 	local captured = Input.captured()
 	local cinema = finale.active
 	UIS.MouseBehavior = if (captured or cinema) and not touch.on then Enum.MouseBehavior.LockCenter
@@ -373,9 +409,8 @@ local function frame(delta: number)
 	player.model.root:render(body, me_folder)
 	ghosts:update(delta, if player.dead then nil else player.utility:trail(), player.model, pos, view.Position)
 	player.utility:draw(CFrame.new(pos) * turn, me_folder)
-	camera.CFrame = Mathx.studs(view)
-	camera.Focus = camera.CFrame
-	camera.FieldOfView = math.clamp(fov, 1, 120)
+	local stretch = not finale.active and (menu.state == "game" or menu.previewing or menu.state == "pause")
+	presentCamera(Mathx.studs(view), fov, if stretch then weapon.frameScale else 1)
 	Audio.listener = view
 
 	-- обводка только тех, кого видно из камеры
