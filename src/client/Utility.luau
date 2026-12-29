@@ -1,3 +1,4 @@
+local Dart = require(script.Parent.Dart)
 local Arena=require(script.Parent.Arena)
 -- Приблуды на клавише G (вкладка UTILITY): крюк-кошка, световая граната и стимулятор
 local Mathx = require(script.Parent.Mathx)
@@ -16,8 +17,11 @@ local exp, max = math.exp, math.max
 local Utility = {}
 Utility.__index = Utility
 
-Utility.ORDER = { "grapple", "flash", "stim", "blink" }
+Utility.ORDER = { "grapple", "flash", "stim", "blink", "dart" }
 Utility.LIST = {
+	dart = {title="Venom Dart",tag="VENOM",cooldown=Dart.cooldown,color=C(.61,1,.06),
+		about="Quick-fire a 35 damage dart. Poison locks sprint, stamina and gadgets for 4s.",
+		how="Aim and press the gadget key."},
  blink={title="Teleport",tag="BLINK",cooldown=14,color=C(.23,.89,1),about="Throw a low-gravity grenade. Warp to its second bounce.",how="Select, hold RMB to preview, then LMB to throw."},
 	grapple = { title = "Grappling Hook", tag = "HOOK", cooldown = 10.0, color = C(0.35, 0.85, 1.0),
 		about = "Shoot a hook and reel yourself in. You cannot shoot while you fly.",
@@ -217,7 +221,7 @@ function Utility:refuse()
 end
 
 function Utility:use()
-	if self.cooldown > 0 or (Utility.equipped() == "blink" and self:trackingOrb()) then
+	if self:poisoned() or self.cooldown > 0 or (Utility.equipped() == "blink" and self:trackingOrb()) then
 		self:refuse()
 		return
 	end
@@ -239,7 +243,12 @@ function Utility:use()
 	end
 	local info = Utility.LIST[kind]
 	self.cooldown, self.total = info.cooldown, info.cooldown
-	if kind=="blink" then
+	if kind=="dart" then
+		self.dartTime = 0
+		self.player.weapon:stop_actions()
+		self.player.weapon:stop_reload()
+		self.player.weapon:stop_drink()
+	elseif kind=="blink" then
   self:deselect()
   self.thrown=.24 self.waitRelease=true
   local look=self.player.weapon:camera_cframe().LookVector
@@ -310,7 +319,7 @@ end
 
 -- Руки заняты: на крюке, во время укола и под стимулятором стрелять нельзя
 function Utility:busy(): boolean
-	return (self.thrown or 0)>0 or self:targeting() or self:holding() or self.inject ~= nil or self.boost > 0
+	return self.dartTime ~= nil or (self.thrown or 0)>0 or self:targeting() or self:holding() or self.inject ~= nil or self.boost > 0
 end
 
 -- Каким цветом сейчас тянется шлейф копий
@@ -353,7 +362,13 @@ function Utility:release(jumped: boolean)
 	player.jumps_used = 1
 end
 
+function Utility:poisoned()
+	return (self.poisonUntil or 0) > os.clock()
+end
+
 function Utility:cancel()
+	self.dartTime = nil
+	if self.player.model.dartGun then self.player.model.dartGun.visible = false end
 	if self:holding() and self.on_rope then
 		self.on_rope(nil)
 	end
@@ -367,12 +382,25 @@ function Utility:cancel()
 end
 
 function Utility:reset()
+	self.poisonUntil = nil
 	self:cancel()
 	self.cooldown, self.deny = 0, 0
 end
 
 -- Клавиша и перезарядка
 function Utility:update(delta: number)
+	if self.dartTime then
+		local t = self.dartTime
+		self.dartTime += delta
+		if t < .13 and self.dartTime >= .13 then
+			local weapon = self.player.weapon
+			local info = weapon:trace(weapon:aim_forward(),self:chest())
+			self.launch_audio.pitch_scale = 2.3
+			self.launch_audio:play()
+			if self.onDart then self.onDart(info) end
+		end
+		if self.dartTime >= .51 then self.dartTime = nil end
+	end
 	self.boost = max(self.boost - delta, 0)
 	self.flashed = max(self.flashed - delta * 4, 0)
 	if self.inject then
@@ -396,7 +424,9 @@ function Utility:update(delta: number)
 	local down, fire = Input.held("utility"), Input.fire()
 	self.thrown=max(0,(self.thrown or 0)-delta)
  if not fire and not Input.aim() then self.waitRelease=false end
- if down and not self.was then
+ if self:poisoned() then
+		if down and not self.was then self:refuse() end
+	elseif down and not self.was then
 		if self:holding() then
 			self:release(false)
 		elseif self:targeting() then

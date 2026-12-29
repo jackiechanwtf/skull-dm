@@ -87,7 +87,7 @@ function Others:add(info)
 		model = model, guns = {}, samples = {}, hp = Rules.MAX_HP, shield = Rules.MAX_SHIELD,
 		max_hp = Rules.MAX_HP, max_shield = Rules.MAX_SHIELD, pos = Vector3.zero, root = CFrame.identity,
 		model_yaw = 0, pitch = 0, flags = 0, slot = 1, lean_x = 0, present = false, dead = false, pitch_share = 1,
-		dead_time = 0, hold = 0, confirmed = 0, seen = false, blink = 10, blink_color = Config.outline, kick = 0, draw_k = 0,
+		dead_time = 0, hold = 0, confirmed = 0, seen = false, blink = 10, kick = 0, draw_k = 0,
 		slide = 0, crouch = 0, air = 0, wall = 0, wall_side = -1, reload = 0, reload_t = 0, twirl = 0, pose_yaw = 0, tuck = 0, last_ground = true,
 		velocity = Vector3.zero, boxes = {}, boxes_frame = -1,
 		-- новые стволы: что о чужом оружии можно узнать по его выстрелам
@@ -264,6 +264,7 @@ function Others:snapshot(list, time: number)
 			table.remove(samples, 1)
 		end
 		actor.present = true
+		actor.model:set_spree(entry.spree)
 		actor.max_hp, actor.max_shield = entry.max_hp, entry.max_shield
 		local dead = bit32.band(entry.flags, Net.DEAD) ~= 0
 		-- своё предсказание попадания держим, пока сервер не ответил
@@ -352,7 +353,11 @@ function Others:fall(actor)
 		return
 	end
 	actor.dead = true
+	actor.trick = nil
+	actor.model:acrobat(nil)
 	drop_rope(actor)
+	actor.dartTime = nil
+	if actor.model.dartGun then actor.model.dartGun.visible=false end
 	drop_trail(actor)
 	actor.dead_time = 0
 	actor.seen = false
@@ -404,7 +409,6 @@ function Actor:take_damage(amount: number)
 	-- Only a death event or a dead snapshot can put a remote actor down.
 	self.hp = max(self.hp - (amount - soaked), 1)
 	self.hold = 0.16
-	self.blink_color = if soaked > 0 then C(0.2, 0.75, 1.0) else C(1, 1, 1)
 	self.blink = 0
 	self.show_bars(self.shield / self.max_shield, self.hp / self.max_hp, self.seen, self.max_shield, self.max_hp)
 end
@@ -726,9 +730,10 @@ local function update_outline(actor, delta: number)
 	local color = Config.outline
 	local shown = Config.outline_on
 	if actor.blink <= 1 then
-		color = actor.blink_color:Lerp(Config.outline, clamp((actor.blink - 0.15) / 0.25, 0, 1))
+		actor.line.FillColor = color
 		shown = true
 	end
+	actor.line.FillTransparency = 1 - .63 * (1 - clamp((actor.blink - .065) / .32, 0, 1))
 	if actor.line.OutlineColor ~= color then
 		actor.line.OutlineColor = color
 	end
@@ -788,7 +793,8 @@ function Others:update_actor(actor, delta: number, time: number)
 	-- чужие разворачиваются плавно, а не щелчком; стреляющий доворачивает быстрее, чтобы ствол не врал
 	if actor.seen_at and (pos - actor.pos).Magnitude < 6 and time - actor.seen_at < 0.5 then
 		local rate = if bit32.band(flags, Net.ENGAGED) ~= 0 then 18 else 9
-		model_yaw = Mathx.rotate_toward(actor.model_yaw, model_yaw, rate * delta)
+		local diff = angle_difference(actor.model_yaw, model_yaw)
+		model_yaw = actor.model_yaw + clamp(diff * (1 - exp(-18 * delta)), -rate * delta, rate * delta)
 		velocity = actor.velocity:Lerp(velocity, 1 - exp(-10 * delta))
 	end
 	actor.seen_at = time
@@ -836,6 +842,9 @@ function Others:update_actor(actor, delta: number, time: number)
 	actor.pitch_share = move_toward(actor.pitch_share, share, delta * 5)
 	model.aim_pitch = pitch * actor.pitch_share
 	model.climbing = bit32.band(flags, Net.MANTLE) ~= 0
+	local trick = if bit32.band(flags, Net.ROLL) ~= 0 then "roll" elseif bit32.band(flags, Net.FLIP) ~= 0 then "flip" else nil
+	if trick and trick ~= actor.trick then model:acrobat(trick) end
+	actor.trick = trick
 	model:animate(delta, loc, lean, actor.slide, actor.air, 0, 0, actor.crouch, actor.wall, actor.wall_side, 0.45)
 	actor.pose_yaw = yaw
 	self:pose_gun(actor, pitch)
@@ -843,6 +852,12 @@ function Others:update_actor(actor, delta: number, time: number)
 		Guns.twirl(actor.guns[actor.slot] or actor.guns[1], actor.twirl)
 	end
 	self:pose_stim(actor, delta)
+	if model.dartGun then model.dartGun.visible=false end
+	if actor.dartTime then
+		actor.dartTime += delta
+		Guns.dart_pose(model,actor.guns[actor.slot] or actor.guns[1],actor.wall_hand,actor.dartTime)
+		if actor.dartTime >= .51 then actor.dartTime = nil end
+	end
 	actor.root = CFrame.new(pos) * rotY(model_yaw)
 	local blade = actor.guns[actor.slot] or actor.guns[1]
 	actor.trail = if actor.swing then Stance.trail(blade, blade.node:world(actor.root), actor.swing, actor.trail) else nil

@@ -452,7 +452,7 @@ function Weapon:camera_cframe(pivot_cf: CFrame?): CFrame
 end
 
 -- Прицеливание от первого лица: перед самой отрисовкой ствол ставится у глаза, линией прицела
--- Keep the sight below the screen reticle in first person.
+-- Align the optic in camera space after all body and camera animation.
 function Weapon:view_model(view: CFrame, root: CFrame)
 	local player = self.player
 	local model = player.model
@@ -479,17 +479,13 @@ function Weapon:view_model(view: CFrame, root: CFrame)
 		end
 		return
 	end
-	-- в оптике вместо модели экран самого прицела
-	if spec.sight == "scope" and k > 0.85 then
-		model.root.visible = false
-	end
 	local line = Guns.SIGHTS[item.kind] or Guns.SIGHTS.rifle
 	local optic = spec.sight == "reddot" or spec.sight == "scope"
-	local point = if optic then line.optic else line.iron
-	local distance = if optic then line.far else line.near
+	local point = if optic then item.parts.optic or line.optic else line.iron
+	local distance = if optic then (if spec.sight == "scope" then .225 else .19) else line.near
 	-- отдача бьёт назад и чуть задирает ствол вокруг линии прицела: точка прицела остаётся в центре
 	local feel = FEEL[item.kind] or FEEL.rifle
-	local held = CFrame.new(0, -(.045 + .075 * distance), -distance + feel.back * .18 * self.gun_kick + .025 * self.sg_kick)
+	local held = CFrame.new(0, if optic then 0 else -(.045 + .075 * distance), -distance + feel.back * .18 * self.gun_kick + .025 * self.sg_kick)
 		* CFrame.Angles(feel.up * .025 * self.gun_kick + .012 * self.sg_kick, 0, 0) * CFrame.new(-point)
 	-- на перезарядке и при доставании ствол опускается вбок: видно, что с ним делают
 	local away = max(self.reload_blend, if self.equip_left > 0 then self.equip_left / item.equip_time else 0)
@@ -525,6 +521,7 @@ function Weapon:reset()
 	self.shake, self.punch, self.roll, self.gun_kick, self.sg_kick, self.flash = 0, 0, 0, 0, 0, 0
 	self.cam_kick = Vector3.zero
 	self.cam_rot = CFrame.identity
+	self.crack = 0
 	self.shots, self.hit_time, self.combo, self.combo_left = 0, 0, 0, 0
 	self.pump_time, self.pump_event = 10, 9
 	self.equip_left = 0
@@ -654,6 +651,7 @@ function Weapon:step(delta: number)
 	self.cam_kick *= math.exp(-9 * delta)
 	self.mag_bump *= math.exp(-14 * delta)
 	self.hit_time -= delta
+	self.crack = max(0, (self.crack or 0) - delta)
 	self.combo_left -= delta
 	self.equip_left = max(self.equip_left - delta, 0)
 
@@ -1084,7 +1082,7 @@ function Weapon:shake_camera(delta: number)
 	local extra = values.fov - FOV_NORMAL
 	local spec = self.specs[self.item.kind]
 	local aim_fov = (if spec then spec.fov else FOV_AIM) + extra * 0.5
-	local first = values.aim_view == 1 and spec ~= nil and self.item.kind ~= "potion"
+	local first = spec ~= nil and (values.aim_view == 1 or spec.sight ~= nil) and self.item.kind ~= "potion"
 	self.fp = if first and self.lobby == "" then self.ads_k else 0
 	-- прицел от третьего лица: камера чуть выше плеча и приближает слабее,
 	-- чтобы персонаж не закрывал полэкрана, а ствол было видно
@@ -1094,10 +1092,10 @@ function Weapon:shake_camera(delta: number)
 	end
 	-- оптика от первого лица приближает по-настоящему
 	if first and spec.sight == "scope" then
-		aim_fov *= 0.68
+		aim_fov = math.deg(2 * math.atan(math.tan(rad(values.fov) / 2) / 2))
+	else
+		aim_fov = lerp(aim_fov, min(aim_fov * 0.9, values.fov * 0.8), slide)
 	end
-	-- Плавно усиливаем зум и на широких прицелах от третьего лица.
-	aim_fov = lerp(aim_fov, min(aim_fov * 0.9, values.fov * 0.8), slide)
 	self.fov_wide = lerp(self.fov_wide, wide + extra, 1 - math.exp(-18 * delta))
 	self.fov = lerp(self.fov_wide, aim_fov, self.ads_k)
 	local lean_x, lean = player.lean_x, player.lean
@@ -1505,10 +1503,16 @@ function Weapon:pose_arms()
 	model.rope_hand = nil
 	if akimbo then
 		-- занятая рука отпускает свой ствол
-		local busy = utility:blinkReady() or (utility.thrown or 0)>0 or utility.inject ~= nil or (not on_wall and utility:holding() and self.reload_left <= 0)
+		local busy = utility.dartTime ~= nil or utility:blinkReady() or (utility.thrown or 0)>0 or utility.inject ~= nil or (not on_wall and utility:holding() and self.reload_left <= 0)
 		local leaning = on_wall and wall.blend >= 0.5
 		parts.guns[2].visible = not busy and not (leaning and wall.side < 0)
 		parts.guns[1].visible = not (leaning and wall.side > 0)
+	end
+	if model.dartGun then model.dartGun.visible = false end
+	if utility.dartTime then
+		Guns.dart_pose(model,parts,self.wall_hand,utility.dartTime)
+		model:reach_arm(2,gun.cf:PointToWorldSpace(self.right_pos))
+		return
 	end
 	model.blinkHand=nil
  if utility:blinkReady() or (utility.thrown or 0)>0 then
@@ -2061,8 +2065,6 @@ function Weapon:shoot()
 		local player = self.player
 		if not player.wall.riding and (player.sliding or fire == "pellets") then
 			player.target_yaw = player.yaw
-			player.model_yaw = player.yaw
-			player.model_cf = rotY(player.yaw)
 		end
 		item.ammo -= 1
 	end
@@ -2309,10 +2311,11 @@ function Weapon:shoot_pellets()
 	self.pending += Vector2.new(rad(randf_range(-.32, .32) * spec.recoil_x), rad(kick_now))
 	self.recover += rad(kick_now * 0.75)
 	self.settle_after = 0
-	self.shake = 1.9 * min(force, 1.3)
-	self.punch = 2.4 * force
-	self.roll = randf_range(1.8, 2.6) * force * (if Mathx.randf() < 0.5 then 1 else -1)
-	self.cam_kick += V(.8, 0, self.roll * spec.shot_shake) * Config.values.shake
+	local boost = 1.4
+	self.shake = 1.9 * min(force, 1.3) * boost
+	self.punch = 2.4 * force * boost
+	self.roll = randf_range(1.8, 2.6) * force * boost * (if Mathx.randf() < 0.5 then 1 else -1)
+	self.cam_kick += V(.8 * boost, 0, self.roll * spec.shot_shake) * Config.values.shake
 	self.sg_kick = min(force, 1.4)
 	player.model:shot(Guns.BODY_KICK[id] or 2)
 	self.flash = 1
@@ -2585,6 +2588,7 @@ function Weapon:hit(target, damage: number, head: boolean, point: Vector3, heavy
 	self.hit_time = if self.hit_kill or broke then 0.3 else 0.12
 	local rise = min(self.combo, 6)
 	if broke then
+		self.crack = .42
 		self.break_audio.pitch_scale = randf_range(0.95, 1.05)
 		self.break_audio:play()
 		self:shatter(point)

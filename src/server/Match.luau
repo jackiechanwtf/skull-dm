@@ -8,6 +8,7 @@ local Mathx = require(client:WaitForChild("Mathx"))
 local Rules = require(client:WaitForChild("Rules"))
 local Perks = require(client:WaitForChild("Perks"))
 local Arsenal = require(client:WaitForChild("Arsenal"))
+local Dart = require(client:WaitForChild("Dart"))
 local Mods = require(client:WaitForChild("Mods"))
 local Config = require(client:WaitForChild("Config"))
 local Skins = require(client:WaitForChild("Skins"))
@@ -51,7 +52,7 @@ Match.__index = Match
 -- send: { to(player, ...), all(...), others(player, ...), fast(buffer) }
 function Match.new(world, data, send)
 	local self = setmetatable({
-		world = world, send = send, actors = {}, skulls = {}, skull_id = 0, time = 0, snapshot_left = 0,
+		world = world, send = send, actors = {}, darts = {}, skulls = {}, skull_id = 0, time = 0, snapshot_left = 0,
 		spawns = {}, crates = {}, scores = "", scores_left = 0, save_left = SAVE_EVERY,
 		profiles = Profiles.new(),
 	}, Match)
@@ -70,7 +71,7 @@ function Match.new(world, data, send)
 	self.citySpawns = self.spawns
 	self.arena = Arena.BLOOM
 	self.spawns = world.rooms[self.arena].spawns
-	self.nextEvent=55 self.mult=1
+	self.nextEvent = 55
  return self
 end
 
@@ -119,7 +120,7 @@ function Match:add_actor(id: number, kind: string, name: string)
 		id = id, kind = kind, name = name, deployed = false, alive = false, dead_left = 0, safe = 0,
 		pos = Vector3.zero, yaw = 0, pitch = 0, model_yaw = 0, flags = 0, slot = 1, lean = 0,
 		hp = Rules.MAX_HP, shield = Rules.MAX_SHIELD, max_hp = Rules.MAX_HP, max_shield = Rules.MAX_SHIELD,
-		skin = 1, gun_skin = 1, wear = {}, history = {}, perks = Perks.new(), kills = 0, deaths = 0, level = 1,
+		skin = 1, gun_skin = 1, wear = {}, history = {}, perks = Perks.new(), run = 0, kills = 0, deaths = 0, level = 1,
 		loadout = table.clone(Arsenal.DEFAULT_LOADOUT), tokens = {}, mods = {}, specs = {}, shells = {},
 	}
 	self.actors[id] = actor
@@ -171,7 +172,7 @@ function Match:join(player)
 		-- щедрый режим: при входе у каждого не меньше SkullFloor черепов (атрибут Workspace, 0 выключает)
 		local floor = math.floor(tonumber(workspace:GetAttribute("SkullFloor")) or 0)
 		actor.profile.skulls = math.max(actor.profile.skulls, floor)
-		-- атрибут Workspace AllGuns: всем открыто всё оружие с обвесами
+		-- AllGuns открывает оружие, обвесы выдаются за опыт.
 		if workspace:GetAttribute("AllGuns") then
 			Profiles.grant_gear(actor.profile)
 		end
@@ -198,8 +199,8 @@ function Match:quit(player)
 end
 
 -- открыть кейс: кубик только здесь, клиенту уходит уже готовый ответ
-local function grant_case(profile, rng)
-	local index, rarity, effect, dry = Cases.roll(rng, profile.pity)
+local function grant_case(profile, rng, collection)
+	local index, rarity, effect, dry = Cases.roll(rng, profile.pity, collection)
 	profile.skulls -= Cases.PRICE
 	profile.pity = dry
 	local refund = 0
@@ -220,7 +221,8 @@ local function grant_case(profile, rng)
 	return { index = index, rarity = rarity, effect = effect, refund = refund }
 end
 
-function Match:open_case(actor, amount, request)
+function Match:open_case(actor, amount, request, collection)
+	if collection ~= nil and collection ~= "sweat" then return end
 	local profile = actor.profile
 	if amount == nil then amount = 1 end
 	if type(request) ~= "number" then request = nil end
@@ -233,7 +235,7 @@ function Match:open_case(actor, amount, request)
 	self.rng = self.rng or Random.new()
 	local drops = table.create(amount)
 	for i = 1, amount do
-		drops[i] = grant_case(profile, self.rng)
+		drops[i] = grant_case(profile, self.rng, collection)
 	end
 	profile.dirty = true
 	self.profiles:save(actor.id, profile)
@@ -246,7 +248,7 @@ function Match:send_profile(actor)
 	self.send.to(actor.player, "profile", profile.skulls, Profiles.owned_list(profile),
 		table.clone(profile.loadout), profile.persistent, profile.loaded,
 		Profiles.mods_list(profile), Profiles.mods_copy(profile), profile.settings,
-		Profiles.skins_list(profile), profile.pity)
+		Profiles.skins_list(profile), profile.pity, profile.weaponXP)
 end
 
 function Match:save_all(wait: boolean?)
@@ -276,6 +278,7 @@ end
 function Match:spawn(actor)
 	local spot, yaw = self:pick_spawn(actor)
 	actor.orb=nil actor.blinkAt=nil
+	actor.poisonUntil, actor.dartAt = nil, nil
  actor.deployed, actor.alive = true, true
 	actor.pos, actor.yaw, actor.model_yaw, actor.pitch, actor.flags = spot, yaw, yaw, 0, 0
 	if not Perks.KEEP_AFTER_DEATH then
@@ -325,6 +328,20 @@ function Match:kill(victim, attacker, from: Vector3?, how)
 		-- каждый килл это череп на баланс, даже если стрелявший уже сам погиб
 		attacker.kills += 1
 		attacker.profile.skulls += 1
+		if how and Arsenal.valid(how.gun) and attacker.profile.loaded then
+			local id, p = how.gun, attacker.profile
+			local xp = p.weaponXP[id] or 0
+			local rank = Mods.rank(id,xp)
+			local track = Mods.track(id)
+			xp = min(Mods.threshold(#track),xp + (if how.head then 125 else 100))
+			p.weaponXP[id] = xp
+			for i = rank+1, Mods.rank(id,xp) do
+				local reward = track[i]
+				if Mods.valid(reward) then p.mods_owned[Mods.key(id,reward)] = true end
+				local title = Mods.FINISH[reward] or Mods.LIST[reward].title
+				self.send.to(attacker.player,"toast",`{Arsenal.GUNS[id].title} R{i}  •  {title} unlocked`, "weapon")
+			end
+		end
 		attacker.profile.dirty = true
 		self:send_profile(attacker)
 		if attacker.alive then
@@ -349,8 +366,11 @@ function Match:start_finale(winner)
 	if self.finale then
 		return
 	end
-	self.finale = { left = Rules.FINALE_TIME } self.mult=1 self.eventUntil=nil self.send.all("modifier",1,0)
+	self.finale = { left = Rules.FINALE_TIME }
+	self.relic = nil
+	self.send.all("relic")
 	self.send.all("finale", winner.id, winner.name, winner.skin, winner.wear)
+	table.clear(self.darts)
 end
 
 function Match:new_match()
@@ -421,7 +441,9 @@ function Match:damage(victim, amount: number, attacker, from: Vector3?, how)
 	if not victim.alive or victim.safe > 0 or amount <= 0 then
 		return
 	end
-	amount=math.round(amount*(self.mult or 1))
+	local r = self.relic
+	local empowered = r and attacker and r.owner == attacker.id and self.time < r.ends
+	amount = math.round(amount * (if empowered then 4 else 1))
  amount = self:guard(victim, amount, from)
 	if amount <= 0 then
 		return
@@ -430,6 +452,9 @@ function Match:damage(victim, amount: number, attacker, from: Vector3?, how)
 	local soaked = min(victim.shield, amount)
 	local hp_damage = min(victim.hp, amount - soaked)
 	victim.shield -= soaked
+	if had_shield and victim.shield == 0 and attacker and attacker.kind == "player" and attacker ~= victim then
+		self.send.to(attacker.player, "crack")
+	end
 	victim.hp -= hp_damage
 	victim.calm = 0
 	if victim.kind == "player" then
@@ -445,6 +470,7 @@ function Match:damage(victim, amount: number, attacker, from: Vector3?, how)
 	if victim.hp <= 0 then
 		self:kill(victim, attacker, from, how)
 	end
+	return true
 end
 
 -- Выстрел игрока ------------------------------------------------------------
@@ -752,6 +778,18 @@ function Match:message(player, what, ...)
 	if not actor then
 		return
 	end
+	if (actor.poisonUntil or 0) > self.time and (what == "blink" or what == "dart" or what == "flash" or what == "stim" or what == "rope") then return end
+	if what == "dart" then
+		local aim = ...
+		if self.finale or not actor.alive or not actor.deployed or not vector(aim) or aim.Magnitude < .01
+			or self.time < (actor.dartAt or 0) then return end
+		actor.dartAt = self.time + (if freeUtility(actor) then .5 else Dart.cooldown)
+		local origin = actor.pos + V(0,.35,0)
+		if self.world:raycast(actor.pos,origin) then origin = actor.pos end
+		table.insert(self.darts,{owner=actor,origin=origin,pos=origin,dir=aim.Unit,left=140})
+		self.send.all("dart",actor.id,origin,aim.Unit)
+		return
+	end
 	if what == "admin" then
 		local key, enabled = ...
 		if not ADMINS[player.UserId] or not actor.tools or type(key) ~= "string"
@@ -775,7 +813,7 @@ function Match:message(player, what, ...)
 			end
 		end
 		self.send.to(player,"arena",self.arena)
- if self.eventUntil then self.send.to(player,"modifier",self.mult,self.eventUntil-self.time) end
+ if self.relic then self.send.to(player,"relic",self.relic,self.relic.ends-self.time) end
  self.send.to(player, "welcome", actor.id, self:roster(), skulls, self.bots.fire, crates, self:score_list())
 		self:send_profile(actor)
 		-- клиент мог начать слушать позже, чем прочиталось сохранение
@@ -809,7 +847,7 @@ function Match:message(player, what, ...)
 			self:spawn(actor)
 		end
 	elseif what == "leave" then
-		actor.deployed, actor.alive = false, false
+		actor.deployed, actor.alive, actor.run = false, false, 0
 	elseif what == "buy" then
 		local id = ...
 		local profile = actor.profile
@@ -861,7 +899,7 @@ function Match:message(player, what, ...)
 			profile.settings = Config.clean(data)
 			profile.dirty = true
 		end
-	elseif what == "mod_buy" or what == "mod_equip" then
+	elseif what == "mod_equip" then
 		self:mods_message(actor, what, ...)
 	elseif what == "shot" then
 		self:shot(actor, ...)
@@ -952,20 +990,12 @@ function Match:mods_message(actor, what: string, gun, a, b)
 	if not Arsenal.valid(gun) then
 		return
 	end
-	if what == "mod_buy" then
-		local mod = a
-		if type(mod) == "string" and Mods.fits(gun, mod) and profile.loaded and profile.owned[gun]
-			and not profile.mods_owned[Mods.key(gun, mod)] and profile.skulls >= Mods.LIST[mod].price then
-			profile.skulls -= Mods.LIST[mod].price
-			profile.mods_owned[Mods.key(gun, mod)] = true
-			-- купленное сразу встаёт на ствол
-			local equipped = table.clone(profile.mods[gun] or {})
-			equipped[Mods.LIST[mod].slot] = mod
-			profile.mods[gun] = equipped
-			profile.dirty = true
-			self.send.to(actor.player, "bought", Mods.key(gun, mod))
-			self.profiles:save(actor.id, profile)
-		end
+	if not profile.loaded or not profile.owned[gun] then return end
+	if a == "finish" then
+		if b ~= nil and (not Mods.FINISH[b] or not Mods.unlocked(gun,profile.weaponXP[gun] or 0,b)) then return end
+		local equipped = table.clone(profile.mods[gun] or {})
+		equipped.finish = b
+		profile.mods[gun], profile.dirty = equipped, true
 	else
 		local slot, mod = a, b
 		local known = false
@@ -1009,8 +1039,11 @@ function Match:state(player, pos, yaw, pitch, model_yaw, flags, slot, lean)
 	end
 	actor.state_at = self.time
 	actor.pos, actor.yaw, actor.pitch, actor.model_yaw = pos, yaw, math.clamp(pitch, -1.5, 1.5), model_yaw
-	actor.flags, actor.slot, actor.lean = bit32.band(floor(flags), Net.DEAD - 1 + Net.MANTLE), index(slot, 5), math.clamp(lean, -1, 1)
+	actor.flags, actor.slot, actor.lean = bit32.band(floor(flags), Net.DEAD - 1 + Net.MANTLE + Net.FLIP + Net.ROLL), index(slot, 5), math.clamp(lean, -1, 1)
 	table.insert(actor.history, { at = self.time, pos = pos })
+	if (actor.poisonUntil or 0) > self.time then
+		actor.flags = bit32.band(actor.flags,bit32.bnot(Net.SPRINT))
+	end
 	while actor.history[1] and self.time - actor.history[1].at > HISTORY do
 		table.remove(actor.history, 1)
 	end
@@ -1153,6 +1186,7 @@ function Match:snapshot()
 			table.insert(list, {
 				id = actor.id, pos = actor.pos, yaw = actor.yaw, pitch = actor.pitch, model_yaw = actor.model_yaw,
 				flags = actor.flags + (if actor.alive then 0 else Net.DEAD) + (if actor.safe > 0 then Net.SAFE else 0),
+				run = if actor.alive then actor.run else 0,
 				slot = actor.slot, lean = actor.lean, hp = actor.hp, shield = actor.shield,
 				max_hp = actor.max_hp, max_shield = actor.max_shield, guard = actor.guard,
 			})
@@ -1163,15 +1197,54 @@ function Match:snapshot()
 	end
 end
 
+local sites = {
+	{ "MONUMENT", V(0,0,6) }, { "MID CARGO", V(4,100,0) },
+	{ "CORE", V(6,200,0) }, { "SAKURA", V(3.6,300,0) },
+	{ "SITE A", V(1216/35.5,400+96/35.5,-1510/35.5) },
+}
+
+function Match:step_relic()
+	local r = self.relic
+	if not r then
+		if self.time < self.nextEvent then return end
+		self.nextEvent = self.time + math.random(90,135)
+		local site = sites[self.arena]
+		-- Always check the actual floor and standing room, even after map edits.
+		for _, offset in {Vector3.zero,V(1,0,0),V(-1,0,0),V(0,0,1.5),V(0,0,-1.5)} do
+			local p = site[2] + offset
+			local hit = self.world:raycast(p+V(0,2.7,0),p-V(0,3,0))
+			if hit and hit.normal.Y > .8 then
+				local center = hit.position + V(0,1.05,0)
+				if self.world:fits(center,1.9,.45) then
+					self.relic = { pos=center, site=site[1], phase="incoming", ends=self.time+10 }
+					self.send.all("relic",self.relic,10)
+					break
+				end
+			end
+		end
+	elseif self.time >= r.ends then
+		if r.phase == "incoming" then
+			r.phase, r.ends = "live", self.time + 35
+			self.send.all("relic",r,35)
+		else
+			self.relic = nil
+			self.send.all("relic")
+		end
+	elseif r.phase == "live" then
+		for _, actor in self.actors do
+			if actor.kind == "player" and actor.alive and actor.deployed and (actor.pos-r.pos).Magnitude < 1.45
+				and not self.world:raycast(actor.pos,r.pos) then
+				r.owner, r.name, r.phase, r.ends = actor.id, actor.name, "taken", self.time+15
+				self.send.all("relic",r,15)
+				break
+			end
+		end
+	end
+end
+
 function Match:worldStep(dt)
  if self.finale then return end
- if self.eventUntil and self.time>=self.eventUntil then
-  self.eventUntil=nil self.mult=1 self.send.all("modifier",1,0)
- elseif self.time>=self.nextEvent then
-  self.mult=if math.random()<.5 then 3 else .5
-  self.eventUntil=self.time+30 self.nextEvent=self.time+math.random(90,135)
-  self.send.all("modifier",self.mult,30)
- end
+ self:step_relic()
  for _,a in self.actors do
   local g=a.orb
   if not g then continue end
@@ -1201,6 +1274,25 @@ function Match:worldStep(dt)
    end
   end
  end
+	for i=#self.darts,1,-1 do
+		local dart = self.darts[i]
+		local owner = dart.owner
+		local target,done = Dart.advance(self.world,dart,self.actors,dt,Net.SLIDE+Net.CROUCH)
+		if done or self.actors[owner.id] ~= owner then
+			table.remove(self.darts,i)
+			local struck = nil
+			if target and self.actors[owner.id] == owner and self:damage(target,Dart.damage,owner,dart.origin,{gun="dart"}) then
+				struck = target.id
+				if target.alive and target.player then
+					target.poisonUntil = self.time+Dart.poison
+					target.orb = nil
+					self.send.others(target.player,"rope",target.id,false)
+					self.send.to(target.player,"poison",Dart.poison)
+				end
+			end
+			self.send.all("dartEnd",owner.id,dart.pos,struck)
+		end
+	end
 end
 function Match:step(delta: number)
  self:worldStep(delta)

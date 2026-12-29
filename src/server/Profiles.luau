@@ -23,7 +23,7 @@ function Profiles.blank()
 	return {
 		skulls = 2500, owned = { rifle = true, shotgun = true, launcher = true }, loadout = table.clone(Arsenal.DEFAULT_LOADOUT),
 		-- купленные обвесы ("ствол:обвес") и что на каком стволе стоит
-		mods_owned = {}, mods = {},
+		mods_owned = {}, mods = {}, weaponXP = {},
 		-- купленные скины ("c2", "g3") и отдельные вещи гардероба ("i:head:fedora")
 		skins = {},
 		-- сколько кейсов подряд открыто без аньюжки
@@ -94,15 +94,10 @@ function Profiles.grant_all(profile)
 	end
 end
 
--- всё оружие и все обвесы к нему
+-- AllGuns grants the weapons. Attachments follow weapon XP.
 function Profiles.grant_gear(profile)
 	for _, gun in Arsenal.ORDER do
 		profile.owned[gun] = true
-		for _, mod in Mods.ORDER do
-			if Mods.fits(gun, mod) then
-				profile.mods_owned[Mods.key(gun, mod)] = true
-			end
-		end
 	end
 end
 
@@ -136,17 +131,45 @@ local function merge(profile, data)
 		end
 		profile.loadout = Arsenal.loadout(picked)
 	end
+	for _, gun in Arsenal.ORDER do
+		local xp = if type(data.weaponXP) == "table" then tonumber(data.weaponXP[gun]) else nil
+		profile.weaponXP[gun] = math.clamp(math.floor(xp or 0),0,Mods.threshold(#Mods.track(gun)))
+	end
 	for _, key in (if type(data.mods_owned) == "table" then data.mods_owned else {}) do
 		local gun, mod = string.match(tostring(key), "^(%a+):(%a+)$")
 		if gun and Arsenal.valid(gun) and Mods.fits(gun, mod) then
 			profile.mods_owned[key] = true
 		end
 	end
+	local fullGrant = data.weaponXP == nil and workspace:GetAttribute("AllGuns")
+	for _, gun in Arsenal.ORDER do
+		for _, id in Mods.track(gun) do
+			if Mods.valid(id) and not profile.mods_owned[Mods.key(gun,id)] then fullGrant = false end
+		end
+	end
+	if fullGrant then
+		-- Keep the original entitlement list for migration recovery.
+		profile.previousGrant = data.mods_owned
+		table.clear(profile.mods_owned)
+	else
+		profile.previousGrant = data.previousGrant
+	end
+	for _, gun in Arsenal.ORDER do
+		for _, id in Mods.track(gun) do
+			if Mods.valid(id) and Mods.unlocked(gun,profile.weaponXP[gun],id) then
+				profile.mods_owned[Mods.key(gun,id)] = true
+			end
+		end
+	end
 	for gun, equipped in (if type(data.mods) == "table" then data.mods else {}) do
 		if Arsenal.valid(gun) then
 			local clean = Mods.clean(gun, equipped)
 			for slot, mod in clean do
-				if not profile.mods_owned[Mods.key(gun, mod)] then
+				if slot == "finish" then
+					if not Mods.unlocked(gun,profile.weaponXP[gun],mod) then clean[slot] = nil end
+				elseif fullGrant then
+					profile.mods_owned[Mods.key(gun,mod)] = true
+				elseif not profile.mods_owned[Mods.key(gun, mod)] then
 					clean[slot] = nil
 				end
 			end
@@ -248,6 +271,7 @@ function Profiles:save(user_id: number, profile, wait: boolean?)
 	local data = {
 		skulls = profile.skulls, owned = Profiles.owned_list(profile),
 		loadout = table.clone(profile.loadout),
+		weaponXP = table.clone(profile.weaponXP), previousGrant = profile.previousGrant,
 		mods_owned = Profiles.mods_list(profile), mods = Profiles.mods_copy(profile),
 		settings = profile.settings, skins = Profiles.skins_list(profile), pity = profile.pity,
 		xp = profile.xp, stats = table.clone(profile.stats),

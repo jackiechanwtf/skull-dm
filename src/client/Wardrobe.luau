@@ -222,6 +222,8 @@ kit("gold", {
 })
 
 -- Unusual-эффекты над головой (HeadFx). Первые семь приходят с наборами, все падают из кейсов.
+for _, set in require(script.Parent.Sweat) do kit(set.id,set.parts) end
+
 -- grade: как часто выпадает внутри unusual
 local function effect(id, name, color, grade)
 	add("effect", id, name, { fx = id, swatch = color, grade = grade })
@@ -241,6 +243,8 @@ effect("spirits", "Restless Spirits", C(0.75, 0.95, 1.0), "normal")
 effect("fireworks", "Fireworks", C(1.0, 0.8, 0.3), "rare")
 effect("emerald", "Emerald Inferno", C(0.2, 1.0, 0.3), "rare")
 effect("vortex", "Void Vortex", C(0.6, 0.2, 1.0), "legendary")
+effect("pulse","Pulse Trace",C(.16,1,.84),"rare")
+effect("singularity","Singularity",C(1,.16,.28),"legendary")
 effect("aurora", "Aurora Crown", C(0.2, 1.0, 0.85), "legendary")
 
 Wardrobe.ITEMS = ITEMS
