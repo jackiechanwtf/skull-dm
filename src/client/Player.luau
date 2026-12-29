@@ -313,6 +313,7 @@ end
 
 function Player:die()
 	self.mantle = nil
+	self.model:set_spree(0)
 	self.utility:cancel()
 	self.dead = true
 	Config.frozen = true

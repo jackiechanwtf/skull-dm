@@ -60,6 +60,9 @@ function Online.new(ctx)
 	end)
 	fast.OnClientEvent:Connect(function(data)
 		local list, time = Net.unpack(data)
+		for _, entry in list do
+			if entry.id == self.me then ctx.player.model:set_spree(entry.spree) end
+		end
 		ctx.others:snapshot(list, time)
 	end)
 	ctx.player.on_pick = function(i)
@@ -394,6 +397,11 @@ end
 
 function Online:on_scores(list)
 	self.scores = list
+end
+
+function Online:on_spree(message)
+	self.ctx.hud:say(message)
+	self.ctx.hud:feed(message, true)
 end
 
 function Online:on_feed(text: string)

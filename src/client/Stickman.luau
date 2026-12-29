@@ -180,6 +180,24 @@ end
 
 -- Надевает то, что собрал Wardrobe.compose: цвета базовых блоков, вещи по слотам и эффект.
 -- Ботов не трогают
+function Stickman:set_spree(tier)
+	if (self.spree or 0) == tier then return end
+	self.spree = tier
+	if self.ember then self.ember:remove() self.ember = nil end
+	if tier == 0 then return end
+	local glow = Node.new(self.head)
+	self.ember = glow
+	glow.nohit = true
+	for _, side in { -1, 1 } do
+		local core = Node.box(glow, V(.045 + .005*tier, .015 + .003*tier, .012), V(side*.056,.145,-.158), C(1,.018,.01))
+		core.cf *= rotZ(.18 * side)
+		core.material = Enum.Material.Neon
+		local flare = Node.box(core, V(.06 + .021*tier,.006,.006), V(.01*side,0,-.01), C(1,.08,.04))
+		flare.material = Enum.Material.Neon
+		flare.alpha = .55 - .07 * min(tier, 6)
+	end
+end
+
 function Stickman:wear(look)
 	for _, node in self.extras do
 		node:remove()

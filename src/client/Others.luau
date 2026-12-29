@@ -264,6 +264,7 @@ function Others:snapshot(list, time: number)
 			table.remove(samples, 1)
 		end
 		actor.present = true
+		actor.model:set_spree(entry.spree)
 		actor.max_hp, actor.max_shield = entry.max_hp, entry.max_shield
 		local dead = bit32.band(entry.flags, Net.DEAD) ~= 0
 		-- своё предсказание попадания держим, пока сервер не ответил

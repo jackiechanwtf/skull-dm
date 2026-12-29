@@ -119,7 +119,7 @@ function Match:add_actor(id: number, kind: string, name: string)
 		id = id, kind = kind, name = name, deployed = false, alive = false, dead_left = 0, safe = 0,
 		pos = Vector3.zero, yaw = 0, pitch = 0, model_yaw = 0, flags = 0, slot = 1, lean = 0,
 		hp = Rules.MAX_HP, shield = Rules.MAX_SHIELD, max_hp = Rules.MAX_HP, max_shield = Rules.MAX_SHIELD,
-		skin = 1, gun_skin = 1, wear = {}, history = {}, perks = Perks.new(), kills = 0, deaths = 0, level = 1,
+		skin = 1, gun_skin = 1, wear = {}, history = {}, perks = Perks.new(), run = 0, kills = 0, deaths = 0, level = 1,
 		loadout = table.clone(Arsenal.DEFAULT_LOADOUT), tokens = {}, mods = {}, specs = {}, shells = {},
 	}
 	self.actors[id] = actor
@@ -809,7 +809,7 @@ function Match:message(player, what, ...)
 			self:spawn(actor)
 		end
 	elseif what == "leave" then
-		actor.deployed, actor.alive = false, false
+		actor.deployed, actor.alive, actor.run = false, false, 0
 	elseif what == "buy" then
 		local id = ...
 		local profile = actor.profile
@@ -1153,6 +1153,7 @@ function Match:snapshot()
 			table.insert(list, {
 				id = actor.id, pos = actor.pos, yaw = actor.yaw, pitch = actor.pitch, model_yaw = actor.model_yaw,
 				flags = actor.flags + (if actor.alive then 0 else Net.DEAD) + (if actor.safe > 0 then Net.SAFE else 0),
+				run = if actor.alive then actor.run else 0,
 				slot = actor.slot, lean = actor.lean, hp = actor.hp, shield = actor.shield,
 				max_hp = actor.max_hp, max_shield = actor.max_shield, guard = actor.guard,
 			})
