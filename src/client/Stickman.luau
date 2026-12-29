@@ -44,15 +44,15 @@ local CROUCH_LEAN = 0.39
 
 Stickman.RUN_STRIDE = 0.46
 local RUN_STRIDE = 0.46
-local SPRINT_STRIDE = 0.62
+local SPRINT_STRIDE = 0.49
 local CLIMB_TIME = 0.26
 local BOUNCE = 0.052
-local HIP_SWAY = 0.04
-local TWIST = 0.12
+local HIP_SWAY = 0.019
+local TWIST = 0.065
 local RUN_LEAN = 0.07
 local SPRINT_LEAN = 0.23
 local READY_LEAN = 0.08
-local RUN_READY_LEAN = 0.2
+local RUN_READY_LEAN = 0.135
 -- корпус идёт за взглядом вверх и вниз, голова доворачивает остальное
 Stickman.TORSO_PITCH = 0.55
 local HEAD_PITCH = 0.35
@@ -439,14 +439,14 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	local climb = smoothstep(0, 1, self.climbWeight)
 	if mounting then self.climbPhase = smoothstep(0, CLIMB_TIME, self.climbTime) end
 	local over = self.climbPhase or 0
-	local pace = smoothstep(4, 9.4, speed)
+	local pace = smoothstep(6.1, 9.4, speed)
 	local moving = speed > 0.35 and ar < 0.35 and sl < 0.35 and wl < 0.35 and not mounting
 	local want = 0
 	if moving then
 		-- One contact per half cycle. Derive stride from distance travelled.
-		local rate = lerp(lerp(2.35, 4.65, smoothstep(0, 6.3, speed)), 5.3, pace)
-		rate = lerp(rate, 3.35, cr)
-		local support = lerp(0.52, 0.32, pace) + cr * 0.03
+		local rate = lerp(lerp(1.35, 2.65, smoothstep(0, 6.3, speed)), 3.55, pace)
+		rate = lerp(rate, 2.05, cr)
+		local support = lerp(0.40, 0.32, pace) + cr * 0.04
 		want = min(lerp(SPRINT_STRIDE, 0.29, cr), speed * support / rate)
 		if self.stride < 0.01 then self.phase = PI * 0.48 end
 		local before = floor((self.phase - PI * 0.5) / PI)
@@ -508,7 +508,7 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 		lean_angle *= 0.3
 	end
 	lean_angle = lerp(lean_angle, 0, sl)
-	local roll_step = stance * 0.022 * dip * amount
+	local roll_step = stance * 0.011 * dip * amount
 	local upper_pos = V(sway, lerp(hip_y, GROUND + SLIDE_HIP, sl), 0.1 * bend)
 	-- корпус вперёд: немного стоя и заметно на бегу, в какую сторону ни идти
 	local ready = lerp(READY_LEAN, RUN_READY_LEAN, min(amount, 1)) * (1 - sl) * (1 - bend) * (1 - wl)
@@ -530,7 +530,7 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 		* axis(tilt_axis, lean_angle * 0.8 - SLIDE_TILT * sl * 0.7) * rotX(-inhale * 0.035 * calm + 0.09 * jolt)
 	self.chest.scale = WIDE * V(1 + 0.028 * inhale, 1 + 0.016 * inhale, 1 + 0.07 * inhale)
 	-- на бегу плечи смотрят прямо вперёд и лишь чуть играют в такт шагам
-	local twist = sin(self.phase) * TWIST * amount * (0.46 + 0.38 * run) - climb * 0.18
+	local twist = sin(self.phase + .35) * lerp(TWIST, .12, run) * min(1, amount) - climb * 0.18
 	-- бежишь с пистолетом в одной руке: плечи прямо, без винтовочного разворота
 	self.chest_turn = lerp(self.chest_turn, self.chest_goal, 1 - math.exp(-12 * delta))
 	local turn = self.chest_turn * (1 - run) * (1 - self.carry)
@@ -542,20 +542,34 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 		local step = self.phase + (if i == 1 then 0 else PI)
 		local hip = V(0.112 * side + sway, hip_y, 0.1 * bend)
 		local phase = ((step - PI * 0.5) % TAU) / TAU
-		local support = lerp(0.52, 0.32, run) + 0.03 * bend
+		local support = lerp(0.40, 0.32, run) + 0.04 * bend
 		local swing = clamp((phase - support) / (1 - support), 0, 1)
-		local arc = sin(PI * swing)
-		local travel = if phase < support then 1 - 2 * phase / support else 2 * smoothstep(0, 1, swing) - 1
-		local lift = arc * arc * lerp(0.135 + 0.19 * run, 0.085, bend) * min(1, amount * 1.7)
+		-- Carry the contact velocity through toe-off and just before heel strike.
+		local forward = max(0, -dir.Z) * (1 - bend)
+		local drive = run * forward
+		local travel = 1 - 2 * phase / support
+		if phase >= support then
+			local t = swing
+			local follow = 2 * (1 - support) / support
+			travel = 2 * t*t*(3 - 2*t) - 1 - follow*t*(1-t)*(1-2*t)
+		end
+		local strength = min(1, amount * 1.4)
+		local peak = lerp(.42, .245, drive)
+		local recovery = smoothstep(0, peak, swing) * (1 - smoothstep(peak, 1, swing))
+		local lift = recovery * lerp(.14 + .26 * drive, .085, bend) * strength
 		local still = 1 - clamp(self.stride / 0.19, 0, 1)
-		local spread = lerp(0.135 + 0.035 * still, 0.21, bend)
+		local spread = lerp(0.14 - .028 * drive + 0.03 * still, 0.21, bend)
 		local offset = side * (lerp(0.10, 0.245, bend) * still + 0.045 * bend)
 		local lateral = dir.X * travel * self.stride
 		-- Stagger side steps so the boots never cross through each other.
-		local x = side * max(0.075, spread + side * lateral)
+		local x = side * max(0.108, spread + side * lateral)
 		local z = offset + travel * self.stride * dir.Z + side * math.abs(lateral) * 0.31
+		-- Push behind the hip, then fold the heel before the knee leads.
+		local push = smoothstep(.16, .38, phase) * (1 - smoothstep(.38, .77, phase))
+		z += .065 * push * drive * strength
+		local toe = (.12 * sin(PI * smoothstep(.68, 1, swing)) - (.38 + .62 * run) * recovery) * forward * strength
+		lift = max(lift, .108 * sin(toe), -.212 * sin(toe))
 		local foot = V(x, GROUND + lift, z)
-		local toe = -arc * (0.18 + 0.52 * run) * (1 - swing) * (1 - bend)
 		if ar > 0 then
 			local leading = side == (self.lead or -1)
 			local fold = (1 - self.fall) * (0.46 + 0.54 * self.rise)
@@ -577,7 +591,9 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 			foot = foot:Lerp(on_wall, wl)
 			toe = lerp(toe, if near then -0.25 else -0.8, wl)
 		end
-		local knee = joint(hip, foot, THIGH, SHIN, FORWARD + RIGHT * (side * 0.28 * bend))
+		local groundWeight = (1-ar)*(1-sl)*(1-wl)*(1-climb) * strength
+		local ankle = foot + V(0, .1 * groundWeight, 0)
+		local knee = joint(hip, ankle, THIGH, SHIN, FORWARD + RIGHT * (side * (0.28 * bend + .055 * groundWeight)))
 		if sl > 0 then
 			local across = dir:Cross(UP) * 0.11 * side
 			local low = V(0, GROUND + SLIDE_HIP, 0) + across
@@ -628,8 +644,8 @@ function Stickman:reach_arm(i: number, hand: Vector3, bend: Vector3?)
 	local scale = chest.scale or Vector3.one
 	local shoulder = chest.cf:PointToWorldSpace(V(SHOULDER_X * side, SHOULDER_Y, 0) * scale)
 	local pole = if i == 1 then V(-0.28, -0.65, 0.12) else V(0.14, -0.96, 0.09)
-	-- на бегу локти в стороны
-	pole = pole:Lerp(V(0.75 * side, -0.55, 0.3), smoothstep(0, 1, self.run_k))
+	-- на бегу локти ближе к телу
+	pole = pole:Lerp(V(0.32 * side, -0.72, 0.64), smoothstep(0, 1, self.run_k))
 	-- свободный бег с пистолетом: локти назад, как у бегуна
 	pole = pole:Lerp(V(0.2 * side, -0.25, 1), self.carry)
 	if self.poles then
