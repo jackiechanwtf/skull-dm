@@ -9,7 +9,7 @@ local palette = {
 	rgb(226,202,165),rgb(155,160,161),rgb(197,164,119),rgb(96,83,79),
 	rgb(213,152,99),rgb(239,204,150),rgb(233,176,112),rgb(85,65,56),
 	rgb(155,91,47),rgb(178,113,61),rgb(61,52,48),rgb(81,59,48),
-	rgb(79,142,150),rgb(232,211,178),rgb(169,203,195),rgb(245,180,120),
+	rgb(232,211,178),rgb(232,211,178),rgb(226,202,165),rgb(226,202,165),
 	rgb(22,91,111),rgb(183,54,33),rgb(255,230,174),rgb(233,165,49),
 }
 -- Source X, floor height, source -Y, all relative to the map centre.
@@ -72,16 +72,16 @@ return function(world,room)
 		world:add(cf,size)
 		draw(1,cf,size,color)
 	end
-	block(-991,121,-1520,66,14,160,17)
-	block(-991,238,-1520,66,8,160,17)
+	block(-991,121,-1520,66,14,160,13)
+	block(-991,238,-1520,66,8,160,13)
 	for _,s in {-1,1} do
-		block(-991,181,-1520+s*79,65.9,105.8,3,17)
+		block(-991,181,-1520+s*79,65.9,105.8,3,13)
 	end
 	-- Step heights stay below one standard jump (43 source units).
 	for i=1,3 do
 		block(-1248+(i-.5)*53,i*16,-1568,52.9,32*i,62,if i==2 then 10 else 9)
 	end
-	block(-900,120,-1510,115.9,16,148,17)
+	block(-900,120,-1510,115.9,16,148,13)
 	block(-786,18,-1408,60,36,82,9)
 	if not server then
 		site(1216,96,-1510,"A",18)
