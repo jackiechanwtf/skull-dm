@@ -430,6 +430,9 @@ function Match:damage(victim, amount: number, attacker, from: Vector3?, how)
 	local soaked = min(victim.shield, amount)
 	local hp_damage = min(victim.hp, amount - soaked)
 	victim.shield -= soaked
+	if had_shield and victim.shield == 0 and attacker and attacker.kind == "player" and attacker ~= victim then
+		self.send.to(attacker.player, "crack")
+	end
 	victim.hp -= hp_damage
 	victim.calm = 0
 	if victim.kind == "player" then

@@ -463,6 +463,10 @@ function Online:on_vitals(hp: number, shield: number, reason: string?)
 	end
 end
 
+function Online:on_crack()
+	self.ctx.weapon.crack = .42
+end
+
 function Online:on_hurt(hp: number, shield: number, from: Vector3?, broke: boolean, hp_hit: boolean)
 	if self.deployed then
 		self.ctx.player:hurt_by(hp, shield, from, broke, hp_hit)

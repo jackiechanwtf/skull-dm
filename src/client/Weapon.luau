@@ -525,6 +525,7 @@ function Weapon:reset()
 	self.shake, self.punch, self.roll, self.gun_kick, self.sg_kick, self.flash = 0, 0, 0, 0, 0, 0
 	self.cam_kick = Vector3.zero
 	self.cam_rot = CFrame.identity
+	self.crack = 0
 	self.shots, self.hit_time, self.combo, self.combo_left = 0, 0, 0, 0
 	self.pump_time, self.pump_event = 10, 9
 	self.equip_left = 0
@@ -654,6 +655,7 @@ function Weapon:step(delta: number)
 	self.cam_kick *= math.exp(-9 * delta)
 	self.mag_bump *= math.exp(-14 * delta)
 	self.hit_time -= delta
+	self.crack = max(0, (self.crack or 0) - delta)
 	self.combo_left -= delta
 	self.equip_left = max(self.equip_left - delta, 0)
 
@@ -2309,10 +2311,11 @@ function Weapon:shoot_pellets()
 	self.pending += Vector2.new(rad(randf_range(-.32, .32) * spec.recoil_x), rad(kick_now))
 	self.recover += rad(kick_now * 0.75)
 	self.settle_after = 0
-	self.shake = 1.9 * min(force, 1.3)
-	self.punch = 2.4 * force
-	self.roll = randf_range(1.8, 2.6) * force * (if Mathx.randf() < 0.5 then 1 else -1)
-	self.cam_kick += V(.8, 0, self.roll * spec.shot_shake) * Config.values.shake
+	local boost = 1.4
+	self.shake = 1.9 * min(force, 1.3) * boost
+	self.punch = 2.4 * force * boost
+	self.roll = randf_range(1.8, 2.6) * force * boost * (if Mathx.randf() < 0.5 then 1 else -1)
+	self.cam_kick += V(.8 * boost, 0, self.roll * spec.shot_shake) * Config.values.shake
 	self.sg_kick = min(force, 1.4)
 	player.model:shot(Guns.BODY_KICK[id] or 2)
 	self.flash = 1
@@ -2585,6 +2588,7 @@ function Weapon:hit(target, damage: number, head: boolean, point: Vector3, heavy
 	self.hit_time = if self.hit_kill or broke then 0.3 else 0.12
 	local rise = min(self.combo, 6)
 	if broke then
+		self.crack = .42
 		self.break_audio.pitch_scale = randf_range(0.95, 1.05)
 		self.break_audio:play()
 		self:shatter(point)

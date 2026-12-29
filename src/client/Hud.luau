@@ -358,6 +358,21 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 		c:arc(0, 0, 30, from, from + sweep, 24, BLACK, 0.55, 5)
 		c:arc(0, 0, 30, from + sweep * (1 - amount), from + sweep, 24, if amount >= 0.99 then full else WHITE, 1, 3)
 	end
+	if (weapon.crack or 0) > 0 then
+		local t = 1 - weapon.crack / .42
+		local a = min(1, weapon.crack * 6)
+		for _, side in { -1, 1 } do
+			local x = side * (2 + 7 * t)
+			local y = -31 - 8 * t
+			local ice = C(.4, .9, 1)
+			c:line(x, y-7, x+side*8, y-4, ice, a, 2)
+			c:line(x+side*8, y-4, x+side*7, y+3, ice, a, 2)
+			c:line(x+side*7, y+3, x, y+9, ice, a, 2)
+			c:line(x, y-7, x-2, y, WHITE, a, 2)
+			c:line(x-2, y, x+2, y, WHITE, a, 2)
+			c:line(x+2, y, x, y+9, WHITE, a, 2)
+		end
+	end
 	if weapon.hit_time > 0 then
 		local mark = WHITE
 		if weapon.hit_head then mark=C(1,.08,.08)

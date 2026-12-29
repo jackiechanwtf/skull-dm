@@ -87,7 +87,7 @@ function Others:add(info)
 		model = model, guns = {}, samples = {}, hp = Rules.MAX_HP, shield = Rules.MAX_SHIELD,
 		max_hp = Rules.MAX_HP, max_shield = Rules.MAX_SHIELD, pos = Vector3.zero, root = CFrame.identity,
 		model_yaw = 0, pitch = 0, flags = 0, slot = 1, lean_x = 0, present = false, dead = false, pitch_share = 1,
-		dead_time = 0, hold = 0, confirmed = 0, seen = false, blink = 10, blink_color = Config.outline, kick = 0, draw_k = 0,
+		dead_time = 0, hold = 0, confirmed = 0, seen = false, blink = 10, kick = 0, draw_k = 0,
 		slide = 0, crouch = 0, air = 0, wall = 0, wall_side = -1, reload = 0, reload_t = 0, twirl = 0, pose_yaw = 0, tuck = 0, last_ground = true,
 		velocity = Vector3.zero, boxes = {}, boxes_frame = -1,
 		-- новые стволы: что о чужом оружии можно узнать по его выстрелам
@@ -404,7 +404,6 @@ function Actor:take_damage(amount: number)
 	-- Only a death event or a dead snapshot can put a remote actor down.
 	self.hp = max(self.hp - (amount - soaked), 1)
 	self.hold = 0.16
-	self.blink_color = if soaked > 0 then C(0.2, 0.75, 1.0) else C(1, 1, 1)
 	self.blink = 0
 	self.show_bars(self.shield / self.max_shield, self.hp / self.max_hp, self.seen, self.max_shield, self.max_hp)
 end
@@ -726,9 +725,10 @@ local function update_outline(actor, delta: number)
 	local color = Config.outline
 	local shown = Config.outline_on
 	if actor.blink <= 1 then
-		color = actor.blink_color:Lerp(Config.outline, clamp((actor.blink - 0.15) / 0.25, 0, 1))
+		actor.line.FillColor = color
 		shown = true
 	end
+	actor.line.FillTransparency = 1 - .63 * (1 - clamp((actor.blink - .065) / .32, 0, 1))
 	if actor.line.OutlineColor ~= color then
 		actor.line.OutlineColor = color
 	end
