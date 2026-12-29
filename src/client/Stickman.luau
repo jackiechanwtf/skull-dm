@@ -37,8 +37,8 @@ local SHOULDER_Y = 0.43
 local CHEST_TURN = -0.5
 Stickman.CHEST_TURN = CHEST_TURN
 local LEAN_PIVOT = 0.83
-local SLIDE_HIP = 0.3
-local SLIDE_TILT = 0.6
+local SLIDE_HIP = 0.23
+local SLIDE_TILT = 0.81
 local CROUCH_HIP = 0.42
 local CROUCH_LEAN = 0.39
 
@@ -256,6 +256,7 @@ function Stickman:wear(look)
 	-- накладка на руку или ногу: тянется вместе с ней, k это доля длины
 	function kit.band(limb, w: number, h: number, x: number, y: number, k: number, color: Color3, neon: boolean?, metal: boolean?)
 		local node = finish(Node.box(limb, V(w, h, limb.size.Z * k), V(x, y, 0), color, "cloth"), neon, metal)
+		node.bandRatio = k
 		table.insert(self.bands, { node = node, limb = limb, k = k })
 	end
 	-- две полоски по обеим сторонам конечности
@@ -447,9 +448,30 @@ local function pose_boot(leg, foot, pitch)
 	leg[4].cf = ankle * SOLE_OFFSET
 end
 
+function Stickman:acrobat(kind)
+	self.trickFrom = if kind and self.trick then self.root.cf else nil
+	self.trick, self.trickTime = kind, 0
+	if not kind then self.root.cf = CFrame.identity end
+end
+
 function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number, slide: number?, air: number?,
 	tuck: number?, land: number?, crouch: number?, wall: number?, wall_side: number?, wall_gap: number?)
 	local sl, ar, tk, ld, cr, wl = slide or 0, air or 0, tuck or 0, land or 0, crouch or 0, wall or 0
+	local foldBody = 0
+	if self.trick then
+		local roll = self.trick == "roll"
+		self.trickTime += delta
+		local phase = min(self.trickTime / (if roll then .54 else .84), 1)
+		local turn = smoothstep(0, 1, phase)
+		foldBody = sin(PI * phase)^2
+		local arc = if roll then 0 else .34
+		self.root.cf = CFrame.new(0, arc * foldBody, -.16 * sin(TAU*turn))
+			* rotZ((if roll then .34 else .08) * foldBody) * rotX(-TAU * turn)
+		if phase >= 1 or self.climbing or wl > .4 or sl > .3 then
+			self:acrobat(nil)
+			foldBody = 0
+		end
+	end
 	local ws, gap = wall_side or -1, wall_gap or 0.45
 	local flat = V(local_velocity.X, 0, local_velocity.Z)
 	local speed = flat.Magnitude
@@ -492,7 +514,7 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 		local heading = self.last_dir:Lerp(flat.Unit, 1 - math.exp(-23 * delta))
 		self.last_dir = if heading.Magnitude > 0.1 then heading.Unit else flat.Unit
 	end
-	local dir = self.last_dir
+	local dir = if sl > .1 and speed > .5 then flat.Unit else self.last_dir
 
 	-- отдача в теле пружинит: корпус откидывает назад и он возвращается
 	local step_time = min(delta, 1 / 30)
@@ -546,11 +568,11 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	-- корпус вперёд: немного стоя и заметно на бегу, в какую сторону ни идти
 	local ready = lerp(READY_LEAN, RUN_READY_LEAN, min(amount, 1)) * (1 - sl) * (1 - bend) * (1 - wl)
 	ready *= 1 - 0.7 * run
-	self.tilt = rotX(-CROUCH_LEAN * bend - ready - 0.16 * gather - ld * 0.55 - climb * (0.47 - 0.2 * over)) * axis(tilt_axis, SLIDE_TILT * sl - lean_angle)
+	self.tilt = rotX(-.68 * foldBody - CROUCH_LEAN * bend - ready - 0.16 * gather - ld * 0.55 - climb * (0.47 - 0.2 * over)) * axis(tilt_axis, SLIDE_TILT * sl - lean_angle)
 	upper_pos += V(0, -0.022 * max(jolt, 0), 0.05 * jolt * (1 - sl))
 	self.upper.cf = CFrame.new(upper_pos) * self.tilt * rotY((self.torso_turn + self.aim_turn) * (1 - run) + shift * 0.06)
 		* rotX(self.aim_pitch * Stickman.TORSO_PITCH + 0.15 * jolt) * rotY(-0.11 * jolt)
-		* rotZ(roll_step - shift * 0.045 - atan(lean_x / LEAN_PIVOT) + ws * 0.2 * wl) * rotX(inhale * 0.02 * calm)
+		* rotZ(-.32 * sl + roll_step - shift * 0.045 - atan(lean_x / LEAN_PIVOT) + ws * 0.2 * wl) * rotX(inhale * 0.02 * calm)
 
 	self.look_left -= delta
 	if self.look_left <= 0 then
@@ -642,21 +664,23 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 			local reach = math.sqrt(max(0, LEG * LEG - dz * dz - dx * dx))
 			foot += UP * (max(0, hip.Y - reach - 0.1 - foot.Y) * groundWeight)
 		end
+		foot = foot:Lerp(hip + V(.08 * side, -.49, .14), foldBody)
+		toe = lerp(toe, -.68, foldBody)
 		local ankle = foot + V(0, 0.1, 0)
 		local knee = joint(hip, ankle, THIGH, SHIN, FORWARD + RIGHT * (side * (0.28 * bend + .055 * groundWeight)))
 		if sl > 0 then
 			local across = dir:Cross(UP) * 0.11 * side
 			local low = V(0, GROUND + SLIDE_HIP, 0) + across
 			local slide_knee = low + dir * 0.5 + V(0, -0.04, 0)
-			local slide_foot = low + dir * 1.0 + V(0, -0.24, 0)
+			local slide_foot = low + dir * .92 + V(0, -.215, 0)
 			if i == 1 then
-				slide_knee = low + dir * 0.38 + across + V(0, 0.24, 0)
-				slide_foot = low + dir * 0.42 + across * 2 + V(0, -0.24, 0)
+				slide_knee = low + dir * .32 + across * 1.5 + V(0, .31, 0)
+				slide_foot = low + dir * .27 + across * 2.35 + V(0, -.215, 0)
 			end
 			hip = hip:Lerp(low, sl)
 			knee = knee:Lerp(slide_knee, sl)
 			foot = foot:Lerp(slide_foot, sl)
-			toe = lerp(toe, 0, sl)
+			toe = lerp(toe, if i == 1 then -.15 else .64, sl)
 		end
 		-- В высоком махе стопа следует за голенью, иначе носок складывается к колену.
 		if swing > 0 and forward > 0 and groundWeight > 0 and foot.Y > GROUND + 0.14 then
@@ -669,6 +693,27 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 		stick(leg[1], hip, knee)
 		stick(leg[2], knee, foot + V(0, 0.1, 0))
 		pose_boot(leg, foot, toe)
+	end
+	-- Keep the contact point on the ground as the roll passes from feet to shoulder.
+	-- Only the rendered skeleton moves. The movement capsule stays upright.
+	if self.trick == "roll" then
+		local root = self.root.cf
+		local low = 0
+		local function contact(pose,size)
+			local half = .5 * (math.abs(pose.RightVector.Y)*size.X + math.abs(pose.UpVector.Y)*size.Y + math.abs(pose.LookVector.Y)*size.Z)
+			low = min(low,pose.Y-half)
+		end
+		local upper = root*self.upper.cf
+		contact(upper*CFrame.new(0,.27,0),V(.51,.56,.31))
+		contact(upper*self.head.cf*CFrame.new(0,.14,0),V(.27,.32,.27))
+		for _,leg in self.legs do
+			for _,piece in leg do contact(root*piece.cf,piece.size) end
+		end
+		self.root.cf += UP * ((GROUND-low) * smoothstep(0,.18,foldBody))
+	end
+	if self.trickFrom then
+		self.root.cf = self.trickFrom:Lerp(self.root.cf,smoothstep(0,.115,self.trickTime))
+		if self.trickTime >= .115 then self.trickFrom = nil end
 	end
 	for _, band in self.bands do
 		local size = band.node.size
@@ -711,6 +756,11 @@ function Stickman:reach_arm(i: number, hand: Vector3, bend: Vector3?, weight: nu
 	local back = normalized(elbow - hand)
 	stick(arm[2], elbow, hand + back * 0.072)
 	stick(arm[3], hand + back * 0.072, hand + back * 0.085)
+	for _,limb in arm do
+		for _,band in limb.children do
+			if band.bandRatio then band.size = V(band.size.X,band.size.Y,limb.size.Z*band.bandRatio) end
+		end
+	end
 end
 
 -- Отдельная ладонь следует за запястьем, пока правая рука держит оружие.

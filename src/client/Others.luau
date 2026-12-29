@@ -352,6 +352,8 @@ function Others:fall(actor)
 		return
 	end
 	actor.dead = true
+	actor.trick = nil
+	actor.model:acrobat(nil)
 	drop_rope(actor)
 	drop_trail(actor)
 	actor.dead_time = 0
@@ -788,7 +790,8 @@ function Others:update_actor(actor, delta: number, time: number)
 	-- чужие разворачиваются плавно, а не щелчком; стреляющий доворачивает быстрее, чтобы ствол не врал
 	if actor.seen_at and (pos - actor.pos).Magnitude < 6 and time - actor.seen_at < 0.5 then
 		local rate = if bit32.band(flags, Net.ENGAGED) ~= 0 then 18 else 9
-		model_yaw = Mathx.rotate_toward(actor.model_yaw, model_yaw, rate * delta)
+		local diff = angle_difference(actor.model_yaw, model_yaw)
+		model_yaw = actor.model_yaw + clamp(diff * (1 - exp(-18 * delta)), -rate * delta, rate * delta)
 		velocity = actor.velocity:Lerp(velocity, 1 - exp(-10 * delta))
 	end
 	actor.seen_at = time
@@ -836,6 +839,9 @@ function Others:update_actor(actor, delta: number, time: number)
 	actor.pitch_share = move_toward(actor.pitch_share, share, delta * 5)
 	model.aim_pitch = pitch * actor.pitch_share
 	model.climbing = bit32.band(flags, Net.MANTLE) ~= 0
+	local trick = if bit32.band(flags, Net.ROLL) ~= 0 then "roll" elseif bit32.band(flags, Net.FLIP) ~= 0 then "flip" else nil
+	if trick and trick ~= actor.trick then model:acrobat(trick) end
+	actor.trick = trick
 	model:animate(delta, loc, lean, actor.slide, actor.air, 0, 0, actor.crouch, actor.wall, actor.wall_side, 0.45)
 	actor.pose_yaw = yaw
 	self:pose_gun(actor, pitch)

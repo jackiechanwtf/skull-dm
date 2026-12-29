@@ -49,7 +49,7 @@ local MAX_HP = Rules.MAX_HP
 local MAX_SHIELD = Rules.MAX_SHIELD
 local RESPAWN_TIME = Rules.RESPAWN_TIME
 local SAFE_TIME = Rules.SAFE_TIME
-local TURN_SPEED = 30.0
+local TURN_SPEED = 10.5
 -- в воздухе скорость не переключается мгновенно, а доворачивается (м/с за секунду)
 local AIR_ACCEL = 30.0
 -- на земле скорость меняется не мгновенно: разгон и остановка быстрые, а разворот назад
@@ -312,6 +312,7 @@ function Player:hurt_by(hp: number, shield: number, from: Vector3?, broke: boole
 end
 
 function Player:die()
+	self.model:acrobat(nil)
 	self.mantle = nil
 	self.utility:cancel()
 	self.dead = true
@@ -399,6 +400,7 @@ function Player:reset()
 	self.invulnerable, self.skull_flash, self.perk_flash, self.shield_glow = 0, 0, 0, 0
 	self.looted, self.loot_flash = 0, 0
 	self.air_blend, self.tuck, self.land = 0, 0, 0
+	self.model:acrobat(nil)
 end
 
 function Player:move()
@@ -436,7 +438,7 @@ function Player:wants_fire(): boolean
 end
 
 -- Низкие препятствия берём шагом, высокие — с разбега или прыжка.
-local PROBE_HEIGHTS = { 0.2, 0.85 }
+local PROBE_HEIGHTS = { 0.2, 0.85, 1.43, 1.88 }
 local function ledge(self, dir: Vector3)
 	local b, world = self.body, self.world
 	local feet = b.pos - UP * (STAND_HEIGHT / 2)
@@ -450,7 +452,7 @@ local function ledge(self, dir: Vector3)
 	if not face or abs(face.normal.Y) > 0.15 or -face.normal:Dot(dir) < 0.56 then return end
 
 	-- Пробуем прямо за кромкой: дальняя точка может уже лежать за тонкой оградой.
-	local limit = if self.sprinting or not b.on_floor then 1.65 else 1.18
+	local limit = if not b.on_floor then 2.12 elseif self.sprinting then 1.8 else 1.18
 	local edge = feet + dir * (face.distance + 0.04)
 	local top = world:raycast(edge + UP * (limit + 0.06), edge)
 	if not top or top.normal.Y < 0.88 then return end
@@ -488,7 +490,7 @@ function Player:climb(delta: number, dir: Vector3)
 		return
 	end
 	if not m then
-		if self.mantle_wait > 0 or b.vel.Y > 4.5 or b.vel.Y < -7 or dir:Dot(rotY(self.yaw).LookVector) < 0.4 then return end
+		if self.mantle_wait > 0 or b.vel.Y > 4.5 or b.vel.Y < -9 or dir:Dot(rotY(self.yaw).LookVector) < 0.4 then return end
 		m = ledge(self, dir)
 		if not m then return end
 		self.mantle = m
@@ -496,7 +498,7 @@ function Player:climb(delta: number, dir: Vector3)
 	local gap = m.target - b.pos
 	local remaining = gap:Dot(m.dir)
 	m.time += delta
-	if m.top.off or m.time > 0.62 or remaining < 0.04 or dir:Dot(m.dir) < 0.35 or gap.Magnitude > 2.6 then
+	if m.top.off or m.time > 0.62 or remaining < 0.04 or dir:Dot(m.dir) < 0.35 or gap.Magnitude > 2.85 then
 		self.mantle, self.mantle_wait = nil, 0.08
 		b.vel = Mathx.withY(b.vel, min(b.vel.Y, 0))
 		return
@@ -513,7 +515,6 @@ function Player:climb(delta: number, dir: Vector3)
 end
 
 function Player:step(delta: number)
-	self.follow_camera = false
 	self.delta = delta
 	self.invulnerable = max(self.invulnerable - delta, 0)
 	self.hurt = max(self.hurt - delta * 2.4, 0)
@@ -679,7 +680,7 @@ function Player:step(delta: number)
 		if pace > 1 and alignment > -0.45 then
 			local angle = math.atan2(flat:Cross(direction).Y, alignment)
 			-- Holding forward after a kick should not immediately cancel its lateral impulse.
-			local steering = if wall.flight then (if ix == 0 then 0.72 else 3.2) else 4.1
+			local steering = if wall.flight then (if ix == 0 then 2.4 else 5.2) else 4.1
 			local turn = delta * steering * min(1, 10 / pace)
 			local way = if abs(angle) <= turn then direction else rotY(math.sign(angle) * turn):VectorToWorldSpace(flat.Unit)
 			flat = way * max(0, pace + clamp(target - pace, -1.6 * delta, AIR_ACCEL * delta))
@@ -709,24 +710,24 @@ function Player:step(delta: number)
 	elseif direction ~= Vector3.zero then
 		self.target_yaw = math.atan2(-direction.X, -direction.Z)
 	end
-	-- персонаж смотрит туда же, куда камера: на экране он поворачивается вместе с мышью в том же кадре
-	self.follow_camera = direction ~= Vector3.zero and not wall.riding and not wall.flight and not self.sliding
-		and math.abs(Mathx.angle_difference(self.target_yaw, self.yaw)) < 0.01
 	-- с оружием в руках смотрим туда же, куда камера (как в Fortnite): ствол всегда по прицелу.
 	-- отворачиваемся только в спринте, на стене и в подкате без стрельбы
 	-- Между выстрелами очереди не разворачиваем ствол обратно вдоль подката.
 	local ready = Input.captured() and (not self.sliding or self.weapon.rest < 0.18)
 	if not self.sprinting and not wall.riding and (ready or self:wants_fire() or self.lean ~= 0) then
 		self.target_yaw = self.yaw
-		self.follow_camera = true
 	end
-	self.model_yaw = Mathx.rotate_toward(self.model_yaw, self.target_yaw, TURN_SPEED * delta)
+	local diff = Mathx.angle_difference(self.model_yaw, self.target_yaw)
+	local rate = if self:wants_fire() then 17 else TURN_SPEED
+	self.model_yaw += clamp(diff * (1 - math.exp(-rate * 1.35 * delta)), -rate * delta, rate * delta)
+	self.model_yaw = (self.model_yaw + math.pi) % (2 * math.pi) - math.pi
 	self.model_cf = rotY(self.model_yaw)
 
 	if not body.on_floor and not wall.riding and not utility:pulling() and not self.mantle then
 		body.vel = Mathx.withY(body.vel, body.vel.Y - GRAVITY * delta)
 	end
 
+	local impactSpeed = Vector2.new(body.vel.X, body.vel.Z).Magnitude
 	local fall = body.vel.Y
 	self:move()
 	if on_floor and not body.on_floor and self.sliding and fall <= 0 and self:can_stand() and not utility:pulling()
@@ -740,6 +741,10 @@ function Player:step(delta: number)
 		self.land = clamp(-fall * 0.022, 0.06, 0.22)
 		self.land_audio.pitch_scale = Mathx.randf_range(0.92, 1.08)
 		self.land_audio:play()
+	end
+	if not on_floor and body.on_floor and not self.sliding and not Input.held("crouch")
+		and (fall < -15 or (fall < -1 and impactSpeed > self:sprint_speed() + .05)) then
+		self.model:acrobat("roll")
 	end
 	self.land *= math.exp(-9 * delta)
 	if body.on_floor and wall:landed() then
@@ -932,6 +937,7 @@ function Player:jump(direction: Vector3)
 	body.vel = V(vx, up, vz)
 	self.jump_audio.pitch_scale = if self.jumps_used == 0 then 1 else 1.5
 	self.jump_audio:play()
+	if self.jumps_used == 1 then self.model:acrobat("flip") end
 	self.jumps_used += 1
 	self.jump_buffer = 0
 	self.wall:air_jumped()

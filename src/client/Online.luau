@@ -252,6 +252,8 @@ function Online:step(delta: number)
 	end
 	self.send_left = math.max(self.send_left + SEND, 0)
 	local flags = if player.mantle then Net.MANTLE else 0
+	if player.model.trick == "flip" then flags += Net.FLIP end
+	if player.model.trick == "roll" then flags += Net.ROLL end
 	if player.sliding then
 		flags += Net.SLIDE
 	end

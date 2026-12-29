@@ -2061,8 +2061,6 @@ function Weapon:shoot()
 		local player = self.player
 		if not player.wall.riding and (player.sliding or fire == "pellets") then
 			player.target_yaw = player.yaw
-			player.model_yaw = player.yaw
-			player.model_cf = rotY(player.yaw)
 		end
 		item.ammo -= 1
 	end

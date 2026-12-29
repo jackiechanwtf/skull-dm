@@ -1,0 +1,56 @@
+local load = require("./test-runtime")
+local roblox = require("@lune/roblox")
+local V, CF = roblox.Vector3, roblox.CFrame
+local Player,Wall,World = load("Player"),load("Wall"),load("World")
+local forward = V.new(0,0,-1)
+local function fixture()
+	local b = {pos=V.new(0,.95,0),radius=.4,vel=forward*7,real=forward*7,on_floor=false}
+	return setmetatable({
+		body=b,world=World.new(),mantle_wait=0,wall={},yaw=0,height=1.9,
+		utility={holding=function() return false end},
+		perks={more=function() return 1 end},
+	},Player)
+end
+
+local function climb(height, ceiling, dt)
+	local p=fixture()
+	p.delta=dt
+	p.world:add(CF.new(0,height/2,-1.52),V.new(4,height,2))
+	if ceiling then p.world:add(CF.new(0,2.7,0),V.new(4,.25,4)) end
+	p:climb(dt,forward)
+	if not p.mantle then return false end
+	for _=1,90 do
+		p:move()
+		p:climb(dt,forward)
+		if not p.mantle then break end
+	end
+	return p.body.pos.Y>=height+.946 and p.body.pos.Z<-.92
+end
+for _,fps in {30,60,120} do
+	assert(climb(2.1,false,1/fps),"Failed to mount at "..fps)
+	assert(not climb(2.2,false,1/fps),"Climbed above threshold")
+	assert(not climb(1.3,true,1/fps),"Climbed under ceiling")
+end
+
+local function slide(direction)
+	local p=fixture()
+	p.world:add(CF.new(1,1,0),V.new(1,8,16))
+	local sound = {play=function() end,stop=function() end}
+	local wall=setmetatable({player=p,scrape=sound,coyote=0},Wall)
+	wall:try_grab(forward)
+	assert(wall.riding)
+	wall:update(1/60,direction)
+	if wall.riding then
+		wall:move(1/60)
+		assert(math.abs(p.body.vel.X)<.13)
+	else
+		wall:try_grab(direction)
+		assert(not wall.riding)
+	end
+	return wall.riding,p.body.vel
+end
+assert(slide(forward))
+assert(not slide(V.zero))
+local riding,vel=slide(V.new(-1,0,-1).Unit)
+assert(not riding and vel.X< -2)
+print("Wall steering, grab threshold and roof clearance passed")

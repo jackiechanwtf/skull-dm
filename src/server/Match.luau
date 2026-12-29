@@ -1009,7 +1009,7 @@ function Match:state(player, pos, yaw, pitch, model_yaw, flags, slot, lean)
 	end
 	actor.state_at = self.time
 	actor.pos, actor.yaw, actor.pitch, actor.model_yaw = pos, yaw, math.clamp(pitch, -1.5, 1.5), model_yaw
-	actor.flags, actor.slot, actor.lean = bit32.band(floor(flags), Net.DEAD - 1 + Net.MANTLE), index(slot, 5), math.clamp(lean, -1, 1)
+	actor.flags, actor.slot, actor.lean = bit32.band(floor(flags), Net.DEAD - 1 + Net.MANTLE + Net.FLIP + Net.ROLL), index(slot, 5), math.clamp(lean, -1, 1)
 	table.insert(actor.history, { at = self.time, pos = pos })
 	while actor.history[1] and self.time - actor.history[1].at > HISTORY do
 		table.remove(actor.history, 1)
