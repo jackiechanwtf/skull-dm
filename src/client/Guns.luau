@@ -389,6 +389,41 @@ function Guns.hookLauncher(parent)
 	return node
 end
 
+function Guns.dart(parent)
+	local node = Node.new(parent)
+	node.nohit = true
+	local BLACKOUT = C(.05,.06,.073)
+	local steel,blue = C(.105,.13,.16),C(.075,.28,.42)
+	box(node,V(.052,.15,.062),V(0,0,.009),BLACKOUT).cf *= Mathx.rotX(-.23)
+	box(node,V(.066,.054,.21),V(0,.075,-.061),steel)
+	box(node,V(.071,.047,.155),V(0,.114,-.065),C(.87,.57,.17))
+	box(node,V(.069,.018,.2),V(0,.146,-.055),BLACKOUT)
+	box(node,V(.076,.072,.036),V(0,.111,.022),blue)
+	for _,s in {-1,1} do
+		box(node,V(.012,.087,.033),V(s*.037,.108,-.154),steel)
+		box(node,V(.012,.024,.088),V(s*.037,.141,-.196),blue)
+		box(node,V(.007,.012,.104),V(s*.038,.111,-.061),C(.68,1,.08)).material=Enum.Material.Neon
+	end
+	box(node,V(.034,.033,.075),V(0,.109,-.18),BLACKOUT)
+	box(node,V(.015,.048,.014),V(0,.028,-.096),steel)
+	box(node,V(.015,.012,.067),V(0,.005,-.062),steel)
+	return node
+end
+
+function Guns.dart_pose(model,gun,hand,t)
+	local node = model.dartGun or Guns.dart(model.upper)
+	model.dartGun = node
+	node.visible = true
+	local reach = math.clamp(t/.13,0,1)*math.clamp((.51-t)/.21,0,1)
+	local kick = if t < .13 then 0 else math.exp(-17*(t-.13))
+	local pos = V(-.26,.08+.29*reach+.055*kick,-.2-.34*reach+.085*kick)
+	node.cf = CFrame.new(pos)*CFrame.Angles(-.93*(1-reach)+.32*kick+model.aim_pitch*.45,0,.49*(1-reach))
+	gun.left_hand.visible = false
+	if gun.guns then gun.guns[2].visible = false end
+	hand.visible,hand.cf = true,node.cf
+	model:reach_arm(1,pos)
+end
+
 function Guns.syringe(parent)
 	local node = Node.new(parent)
 	node.nohit = true

@@ -1505,10 +1505,16 @@ function Weapon:pose_arms()
 	model.rope_hand = nil
 	if akimbo then
 		-- занятая рука отпускает свой ствол
-		local busy = utility:blinkReady() or (utility.thrown or 0)>0 or utility.inject ~= nil or (not on_wall and utility:holding() and self.reload_left <= 0)
+		local busy = utility.dartTime ~= nil or utility:blinkReady() or (utility.thrown or 0)>0 or utility.inject ~= nil or (not on_wall and utility:holding() and self.reload_left <= 0)
 		local leaning = on_wall and wall.blend >= 0.5
 		parts.guns[2].visible = not busy and not (leaning and wall.side < 0)
 		parts.guns[1].visible = not (leaning and wall.side > 0)
+	end
+	if model.dartGun then model.dartGun.visible = false end
+	if utility.dartTime then
+		Guns.dart_pose(model,parts,self.wall_hand,utility.dartTime)
+		model:reach_arm(2,gun.cf:PointToWorldSpace(self.right_pos))
+		return
 	end
 	model.blinkHand=nil
  if utility:blinkReady() or (utility.thrown or 0)>0 then

@@ -8,6 +8,7 @@ local Mathx = require(client:WaitForChild("Mathx"))
 local Rules = require(client:WaitForChild("Rules"))
 local Perks = require(client:WaitForChild("Perks"))
 local Arsenal = require(client:WaitForChild("Arsenal"))
+local Dart = require(client:WaitForChild("Dart"))
 local Mods = require(client:WaitForChild("Mods"))
 local Config = require(client:WaitForChild("Config"))
 local Skins = require(client:WaitForChild("Skins"))
@@ -51,7 +52,7 @@ Match.__index = Match
 -- send: { to(player, ...), all(...), others(player, ...), fast(buffer) }
 function Match.new(world, data, send)
 	local self = setmetatable({
-		world = world, send = send, actors = {}, skulls = {}, skull_id = 0, time = 0, snapshot_left = 0,
+		world = world, send = send, actors = {}, darts = {}, skulls = {}, skull_id = 0, time = 0, snapshot_left = 0,
 		spawns = {}, crates = {}, scores = "", scores_left = 0, save_left = SAVE_EVERY,
 		profiles = Profiles.new(),
 	}, Match)
@@ -276,6 +277,7 @@ end
 function Match:spawn(actor)
 	local spot, yaw = self:pick_spawn(actor)
 	actor.orb=nil actor.blinkAt=nil
+	actor.poisonUntil, actor.dartAt = nil, nil
  actor.deployed, actor.alive = true, true
 	actor.pos, actor.yaw, actor.model_yaw, actor.pitch, actor.flags = spot, yaw, yaw, 0, 0
 	if not Perks.KEEP_AFTER_DEATH then
@@ -351,6 +353,7 @@ function Match:start_finale(winner)
 	end
 	self.finale = { left = Rules.FINALE_TIME } self.mult=1 self.eventUntil=nil self.send.all("modifier",1,0)
 	self.send.all("finale", winner.id, winner.name, winner.skin, winner.wear)
+	table.clear(self.darts)
 end
 
 function Match:new_match()
@@ -445,6 +448,7 @@ function Match:damage(victim, amount: number, attacker, from: Vector3?, how)
 	if victim.hp <= 0 then
 		self:kill(victim, attacker, from, how)
 	end
+	return true
 end
 
 -- Выстрел игрока ------------------------------------------------------------
@@ -752,6 +756,18 @@ function Match:message(player, what, ...)
 	if not actor then
 		return
 	end
+	if (actor.poisonUntil or 0) > self.time and (what == "blink" or what == "dart" or what == "flash" or what == "stim" or what == "rope") then return end
+	if what == "dart" then
+		local aim = ...
+		if self.finale or not actor.alive or not actor.deployed or not vector(aim) or aim.Magnitude < .01
+			or self.time < (actor.dartAt or 0) then return end
+		actor.dartAt = self.time + (if freeUtility(actor) then .5 else Dart.cooldown)
+		local origin = actor.pos + V(0,.35,0)
+		if self.world:raycast(actor.pos,origin) then origin = actor.pos end
+		table.insert(self.darts,{owner=actor,origin=origin,pos=origin,dir=aim.Unit,left=140})
+		self.send.all("dart",actor.id,origin,aim.Unit)
+		return
+	end
 	if what == "admin" then
 		local key, enabled = ...
 		if not ADMINS[player.UserId] or not actor.tools or type(key) ~= "string"
@@ -1011,6 +1027,9 @@ function Match:state(player, pos, yaw, pitch, model_yaw, flags, slot, lean)
 	actor.pos, actor.yaw, actor.pitch, actor.model_yaw = pos, yaw, math.clamp(pitch, -1.5, 1.5), model_yaw
 	actor.flags, actor.slot, actor.lean = bit32.band(floor(flags), Net.DEAD - 1 + Net.MANTLE), index(slot, 5), math.clamp(lean, -1, 1)
 	table.insert(actor.history, { at = self.time, pos = pos })
+	if (actor.poisonUntil or 0) > self.time then
+		actor.flags = bit32.band(actor.flags,bit32.bnot(Net.SPRINT))
+	end
 	while actor.history[1] and self.time - actor.history[1].at > HISTORY do
 		table.remove(actor.history, 1)
 	end
@@ -1201,6 +1220,25 @@ function Match:worldStep(dt)
    end
   end
  end
+	for i=#self.darts,1,-1 do
+		local dart = self.darts[i]
+		local owner = dart.owner
+		local target,done = Dart.advance(self.world,dart,self.actors,dt,Net.SLIDE+Net.CROUCH)
+		if done or self.actors[owner.id] ~= owner then
+			table.remove(self.darts,i)
+			local struck = nil
+			if target and self.actors[owner.id] == owner and self:damage(target,Dart.damage,owner,dart.origin,{gun="dart"}) then
+				struck = target.id
+				if target.alive and target.player then
+					target.poisonUntil = self.time+Dart.poison
+					target.orb = nil
+					self.send.others(target.player,"rope",target.id,false)
+					self.send.to(target.player,"poison",Dart.poison)
+				end
+			end
+			self.send.all("dartEnd",owner.id,dart.pos,struck)
+		end
+	end
 end
 function Match:step(delta: number)
  self:worldStep(delta)

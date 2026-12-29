@@ -141,6 +141,7 @@ function Player:max_stamina(): number
 end
 
 function Player:spend_stamina(): boolean
+	if self.utility:poisoned() then self.stamina_denied=.35 return false end
 	if self.admin.stamina then return true end
 	if self.stamina < 0.999 then
 		self.stamina_denied = 0.35
@@ -555,7 +556,7 @@ function Player:step(delta: number)
 		wall:release()
 	end
 	self:update_stance(delta, direction)
-	local wants_sprint = Input.held("sprint") and direction ~= Vector3.zero
+	local wants_sprint = not utility:poisoned() and Input.held("sprint") and direction ~= Vector3.zero
 
 	local on_floor = body.on_floor
 	if on_floor then
@@ -906,7 +907,7 @@ function Player:jump(direction: Vector3)
 	if self.in_mud and self.jumps_used == 0 then
 		up *= 0.85
 	end
-	local normal = if Input.held("sprint") and not self.sprint_locked then self:sprint_speed() else self:run_speed()
+	local normal = if not self.utility:poisoned() and Input.held("sprint") and not self.sprint_locked then self:sprint_speed() else self:run_speed()
 	self.air_speed = if from_slide then normal else clamp(flat, self:run_speed(), max(normal, self:run_speed()))
 	local vx, vz = body.vel.X, body.vel.Z
 	-- набранная скорость остаётся в прыжке, пока не жмёшь назад или вбок

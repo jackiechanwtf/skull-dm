@@ -870,7 +870,7 @@ function Hud:killfeed(g, delta: number, top: number, sideWidth: number, hidden: 
 		g:text(x + 12, y + 18, line.killer, 15, if line.mine then Theme.Highlight else WHITE, alpha,
 			"left", left_w, 0, Theme.Bold, true)
 		local at = x + 12 + left_w + 28
-		if line.gun and Arsenal.GUNS[line.gun] then
+		if line.gun and (Arsenal.GUNS[line.gun] or line.gun == "dart") then
 			gear(g, line.pool, line.gun, nil, at - 24, y + 1, 48, 24, alpha)
 		else
 			skullIcon(g, at, y + 13, 0.8)
@@ -1204,6 +1204,21 @@ function Hud:draw(delta: number, camera: Camera)
 		vignette(g, C(0.65, 0.2, 1.0), 0.45 * min(boost * 3, 1), 130)
 	end
 	-- миг укола
+	if player.utility:poisoned() and not player.dead then
+		local left = player.utility.poisonUntil - os.clock()
+		local acid = C(.63,1,.025)
+		local intensity = min(1,left*3) * (.8+.2*math.sin(9*left))
+		g:rect(0,0,g.w,g.h,acid,.085*intensity)
+		for i=1,7 do
+			local size = i*g.h*.022
+			g:rect(0,0,size,g.h,acid,.058*intensity)
+			g:rect(g.w-size,0,size,g.h,acid,.058*intensity)
+			g:rect(0,0,g.w,size,acid,.042*intensity)
+			g:rect(0,g.h-size,g.w,size,acid,.042*intensity)
+		end
+		g:rect(g.w/2-164,g.h*.69,328,30,BLACK,.78,"round")
+		centered(g,`POISONED  {math.ceil(left)}s   /   SPRINT • STAMINA • GADGETS LOCKED`,g.h*.69+20,12,acid)
+	end
 	local flashed = player.utility.flashed
 	if flashed > 0 and not player.dead then
 		g:rect(0, 0, g.w, g.h, C(0.72, 0.25, 1.0), 0.32 * flashed * flashed)

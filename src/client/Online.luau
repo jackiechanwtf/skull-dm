@@ -1,4 +1,5 @@
 local Arena=require(script.Parent.Arena)
+local Dart = require(script.Parent.Dart)
 local Fx=require(script.Parent.Fx)
 -- Связь с сервером: что отправляем о себе и что делаем с тем, что пришло
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -91,6 +92,24 @@ function Online.new(ctx)
 	ctx.player.utility.on_rope = function(anchor)
 		if self.deployed then
 			event:FireServer("rope", anchor or false)
+		end
+	end
+	ctx.player.utility.onDart = function(info)
+		local vector = info.point-info.origin
+		if vector.Magnitude < .01 then return end
+		if self.deployed then
+			event:FireServer("dart",vector.Unit)
+		elseif ctx.player.rangeHud then
+			local distance = math.min(140,vector.Magnitude)
+			local point = info.origin+vector.Unit*distance
+			self:on_dart(self.me,info.origin,vector.Unit)
+			task.delay(distance/Dart.speed,function()
+				if not ctx.player.rangeHud then return end
+				self:on_dartEnd(self.me,point)
+				if info.target and info.target.dummy and info.distance<=140 then
+					ctx.weapon:hit(info.target,Dart.damage,false,point,false)
+				end
+			end)
 		end
 	end
 	ctx.player.utility.onBlink=function(look)
@@ -244,6 +263,12 @@ function Online:sync_settings(delta: number)
 end
 
 function Online:step(delta: number)
+	for id,dart in self.darts or {} do
+		local from = dart.pos
+		local _,done = Dart.advance(self.ctx.player.world,dart,{},delta,0)
+		Fx.streak(from,dart.pos,Color3.new(.63,1,.03),.033,.065)
+		if done then self.darts[id] = nil end
+	end
 	self:sync_settings(delta)
 	local player, weapon = self.ctx.player, self.ctx.weapon
 	self.send_left -= delta
@@ -338,6 +363,34 @@ function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, 
 end
 
 -- чужая граната: дальше она летит у нас точно так же
+function Online:on_dart(id,origin,dir)
+	local other = self.ctx.others.actors[id]
+	if other then other.dartTime = .09 end
+	self.darts = self.darts or {}
+	self.darts[id] = {pos=origin,dir=dir,left=140}
+end
+
+function Online:on_dartEnd(id,point,victim)
+	if self.darts then self.darts[id] = nil end
+	Fx.flash(point,.19,Color3.new(.54,1,.05),.16)
+	if victim and id == self.me then
+		local target = self.ctx.others.actors[victim]
+		if target then target.blink = 0 end
+		local w = self.ctx.weapon
+		w.hit_time,w.hit_head,w.hit_shield = .23,false,false
+	end
+end
+
+function Online:on_poison(duration)
+	local p = self.ctx.player
+	if p.dead then return end
+	local flash = p.utility.flashed
+	p.utility:cancel()
+	p.utility.flashed = flash
+	p.utility.poisonUntil = os.clock()+duration
+	p.sprinting = false
+end
+
 function Online:on_orb(origin,velocity,id)
 	local orb = self.ctx.flash:throw(origin,velocity,true)
 	if id == self.me then self.ctx.player.utility.flightOrb = orb end

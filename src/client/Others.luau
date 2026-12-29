@@ -353,6 +353,8 @@ function Others:fall(actor)
 	end
 	actor.dead = true
 	drop_rope(actor)
+	actor.dartTime = nil
+	if actor.model.dartGun then actor.model.dartGun.visible=false end
 	drop_trail(actor)
 	actor.dead_time = 0
 	actor.seen = false
@@ -843,6 +845,12 @@ function Others:update_actor(actor, delta: number, time: number)
 		Guns.twirl(actor.guns[actor.slot] or actor.guns[1], actor.twirl)
 	end
 	self:pose_stim(actor, delta)
+	if model.dartGun then model.dartGun.visible=false end
+	if actor.dartTime then
+		actor.dartTime += delta
+		Guns.dart_pose(model,actor.guns[actor.slot] or actor.guns[1],actor.wall_hand,actor.dartTime)
+		if actor.dartTime >= .51 then actor.dartTime = nil end
+	end
 	actor.root = CFrame.new(pos) * rotY(model_yaw)
 	local blade = actor.guns[actor.slot] or actor.guns[1]
 	actor.trail = if actor.swing then Stance.trail(blade, blade.node:world(actor.root), actor.swing, actor.trail) else nil

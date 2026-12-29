@@ -1872,7 +1872,10 @@ end
 function Menu:build_utility(screen)
 	local back=frame(screen,0,0,self.w,self.h,ink,.38)
 	back.Active=true
-	local host=frame(screen,(self.w-1472*.86)/2,(self.h-462*.86)/2,1472,462) make("UIScale",host,{Scale=.86})
+	local width = #Utility.ORDER*372-16
+	local scale = math.min(.86,(self.w-32)/width,(self.h-28)/462)
+	local host=frame(screen,(self.w-width*scale)/2,(self.h-462*scale)/2,width,462)
+	make("UIScale",host,{Scale=scale})
 
 	self:mountBack(host)
 	words(host,"GADGETS",0,13,450,49,35,paper,display)
