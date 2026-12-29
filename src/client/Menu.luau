@@ -1,3 +1,4 @@
+local mapPreview=require(script.Parent.MapPreview)
 local Arena=require(script.Parent.Arena)
 -- Хаб с кнопкой Play, меню матча на M, настройки и гардероб.
 -- Мир общий, поэтому меню матча его не останавливает
@@ -1352,12 +1353,16 @@ function Menu:exitRange()
 end
 function Menu:closeVote()
  if not self.vote then return end
- self.vote:Destroy() self.vote=nil self.choice=nil
+ self.vote:Destroy() self.vote=nil self.choice=nil self.voteLabels=nil
  Config.locked=false
  self.ctx.hud:set_visible(true)
 end
 function Menu:voteMap(count,left,send)
- if self.vote then self.vote:Destroy() end
+ if self.vote then
+  for i,label in self.voteLabels do label.Text=tostring(count[i]).." VOTES" end
+  return
+ end
+ self.voteLabels={}
  Config.locked=true
  self.ctx.hud:set_visible(false)
  local gui=make("ScreenGui",self.ctx.gui,{DisplayOrder=40,IgnoreGuiInset=true,ResetOnSpawn=false})
@@ -1371,26 +1376,20 @@ function Menu:voteMap(count,left,send)
  local clock=words(host,"",760,0,254,62,26,accent,mono,"right")
  for i,name in Arena.names do
   local index=i
-  local btn=action(self,host,6+(i-1)*255,93,243,236,"",function()
-   if not self.choice then self.choice=index send(index) end
+  local btn=action(self,host,4+(i-1)*204,93,196,236,"",function()
+   if not self.choice then
+    self.choice=index
+    local mark=Instance.new("UIStroke")
+    mark.Color=accent mark.Thickness=3 mark.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
+    mark.Parent=self.voteLabels[index].Parent
+    send(index)
+   end
   end,if self.choice==i then "hot" else "tile")
   local tint=if self.choice==i then ink else paper
-  local ax=({rgb(245,174,77),rgb(235,102,50),rgb(61,205,202),rgb(245,159,187)})[i]
-  local pane=slab(btn,10,10,223,142,ink,0)
-  if i==Arena.BLOOM then
-   slab(pane,104,68,14,66,rgb(184,115,85),0,3)
-   for _,v in {{33,56,95,36},{98,43,94,41},{56,23,82,45},{100,30,51,25}} do
-    slab(pane,v[1],v[2],v[3],v[4],ax,.14,15)
-   end
-   slab(pane,62,120,99,15,rgb(228,202,170),0,3)
-  else
-  for col=1,10 do
-   local ht=if i==1 then 24+(col*43)%96 elseif i==2 then 26+(col%3)*26 else 124-math.abs(5.5-col)*21
-   slab(pane,5+(col-1)*21,135-ht,18,ht,ax,if col%3==0 then .17 else .55,2)
-  end
-  end
-  words(btn,name,18,161,211,39,26,tint,display)
-  words(btn,tostring(count[i]).." VOTES",19,199,210,25,15,tint,mono)
+  local pane=slab(btn,7,7,182,145,ink,0)
+  mapPreview(pane,self.ctx.player.world,i,name)
+  words(btn,name,13,158,172,39,24,tint,display)
+  self.voteLabels[i]=words(btn,tostring(count[i]).." VOTES",14,198,168,25,15,tint,mono)
  end
  local deadline=os.clock()+left
  task.spawn(function()
