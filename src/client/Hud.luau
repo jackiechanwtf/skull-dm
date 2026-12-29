@@ -945,7 +945,13 @@ function Hud:score(g, top: number): number
  local left=(self.eventEnd or 0)-os.clock()
  local range=self.weapon.player.rangeHud
  if range or left>0 then
- local text=if range then "TRAINING    /    T  RETURN" else tostring(self.eventMult).."× DAMAGE    "..math.ceil(left).."s"
+ local r = self.relic
+ local text = "TRAINING    /    T  RETURN"
+ if not range and r then
+  local label = if r.owner then (if r.owner == self.ctx.online.me then "YOU" else string.sub(r.name,1,(utf8.offset(r.name,14) or (#r.name+1))-1)) .. "  4× DMG"
+   elseif r.phase == "incoming" then r.site .. "  /  RELIC IN" else r.site .. "  /  RELIC"
+  text = label .. "  " .. math.ceil(left) .. "s"
+ end
  g:rect(g.w/2-124,top+6,248,28,Theme.Navy,.92,"tile")
  g:text(g.w/2-124,top+25,text,16,Theme.Accent,1,"center",248,0,Theme.Display)
  top+=35
@@ -1210,6 +1216,13 @@ function Hud:draw(delta: number, camera: Camera)
 	end
 	if player.utility.state ~= "target" and not player.utility:holding() then self:scope(g) end
 	self:hurt(g, camera)
+	if self.relic and not self.relic.owner and not player.rangeHud and not player.dead then
+		local pos = self.relic.pos
+		local x,y,front = project(g,camera,pos+Vector3.new(0,1,0))
+		if front then
+			g:text(x-65,y,`RELIC  {math.round((player.body.pos-pos).Magnitude)}m`,14,Theme.Highlight,1,"center",130,2,Theme.Bold)
+		end
+	end
 	if player.dead then
 		self:death(g)
 		if player.perks.total > 0 and not Perks.KEEP_AFTER_DEATH then
