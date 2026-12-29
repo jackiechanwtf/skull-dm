@@ -75,7 +75,7 @@ local RECOIL_SCATTER = 0.05
 local SETTLE_AFTER = 0.14
 
 local GUN_POS = Guns.REST.rifle
-local THIRD_AIM_HEIGHT = -.175 -- смещение от точки обзора к линии глаз
+local THIRD_AIM_HEIGHT = -.105 -- смещение от точки обзора к линии глаз
 local THIRD_AIM_WIDER = 4.0 -- и на сколько градусов приближает слабее, чем от первого
 
 -- Шаги перезарядки у каждой пушки: доля времени и что происходит
@@ -1116,7 +1116,7 @@ function Weapon:shake_camera(delta: number)
 		0)
 	-- кронштейн камеры: ближе, если сзади стена
 	local origin = (pivot_cf * CFrame.new(self.arm)).Position
-	local length = values.cam_distance * lerp(1, .42, self.third_aim)
+	local length = values.cam_distance * lerp(1, .48, self.third_aim)
 	local hit = player.world:raycast(origin, origin - pivot_cf.LookVector * length)
 	if hit then
 		length = max(hit.distance - 0.2, 0.3)
@@ -1575,7 +1575,9 @@ function Weapon:pose_arms()
 			model:reach_arm(2, gun.cf:PointToWorldSpace(self.right_pos))
 			return
 		end
-		model:hold(gun, self.left_pos, self.right_pos)
+		local support = if Stance.longGun[self.item.kind] and self.reload_left <= 0 and self.lobby == ""
+			then Stance.support(self.player.sprinting, self.walk, self.draw_k, self.ads_k) else 0
+		model:hold(gun, self.left_pos, self.right_pos, support)
 		return
 	end
 	local touch = model.upper.cf:PointToObjectSpace(model:wall_point(wall.side, wall.gap))

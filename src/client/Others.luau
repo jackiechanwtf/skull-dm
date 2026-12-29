@@ -711,7 +711,9 @@ function Others:pose_gun(actor, pitch: number)
 			model:reach_arm(2, gun.node.cf:PointToWorldSpace(right))
 			return
 		end
-		model:hold(gun.node, left, right)
+		local support = if Stance.longGun[kind] and actor.reload <= 0
+			then Stance.support(sprinting, state.walk, actor.draw_k, 0) else 0
+		model:hold(gun.node, left, right, support)
 		return
 	end
 	local touch = model.upper.cf:PointToObjectSpace(model:wall_point(side, 0.45))

@@ -22,7 +22,7 @@ for _,side in {-1,1} do
 	weapon.side_now=.9*side
 	weapon:shake_camera(1/60)
 	local camera=weapon:camera_cframe()
-	assert(camera.X*side>.45 and camera.X*side<.56 and camera.Z<1 and camera.Y<.7)
+	assert(camera.X*side>.45 and camera.X*side<.56 and math.abs(camera.Z-1.008)<.001 and math.abs(camera.Y-.725)<.001)
 	assert(camera.LookVector:Dot(V.new(0,0,-1))>.999)
 end
 spec.sight="scope"
@@ -65,6 +65,14 @@ for _,sprinting in {true,false} do
 			else model.upper.cf.Rotation:Inverse()+Guns.shoulder("rifle")
 		Guns.keep_out(rifle,model,if sprinting then 0 else 1)
 		model:hold(rifle.node,rifle.left_rest,rifle.right_rest)
+		local upper,lower=model.arms[2][1].cf,model.arms[2][2].cf
+		local support=Stance.support(sprinting,1,if sprinting then 0 else 1,if sprinting then 0 else 1)
+		model:hold(rifle.node,rifle.left_rest,rifle.right_rest,support)
+		assert(model.arms[2][1].cf==upper and model.arms[2][2].cf==lower)
+		if sprinting then
+			local left=model.arms[1]
+			assert(left[1].cf.LookVector:Dot(left[2].cf.LookVector)<.8)
+		end
 		for _,arm in model.arms do
 			local limit = if i<=8 then .41 else .35
 			assert(arm[1].size.Z<limit and arm[2].size.Z<limit)

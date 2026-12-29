@@ -306,6 +306,10 @@ Stance.longGun = longGun
 local RUN_ARMS = { V(-.57,-.78,.24), V(.77,-.65,.36) }
 local AIM_ARMS = { V(-.39,-.96,.14), V(.71,-.78,.23) }
 
+function Stance.support(sprint: boolean, walk: number, ready: number, ads: number): number
+	return if sprint then 1 else smoothstep(.25, .95, walk) * (1-ready) * (1-ads)
+end
+
 function Stance.body(kind: string, s): (number?, any)
 	if longGun[kind] and s.t==0 then
 		local aim = if s.sprint then 0 else math.max(s.ads or 0,s.ready or 0)

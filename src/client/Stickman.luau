@@ -773,7 +773,7 @@ function Stickman:pose_leg(i: number, hip: Vector3, foot: Vector3, knee: Vector3
 end
 
 -- 1 = левая рука, 2 = правая. hand в координатах upper. bend: куда смотрит локоть
-function Stickman:reach_arm(i: number, hand: Vector3, bend: Vector3?, weight: number?)
+function Stickman:reach_arm(i: number, hand: Vector3, bend: Vector3?, weight: number?, support: number?)
 	local side = if i == 1 then -1 else 1
 	local chest = self.chest
 	local scale = chest.scale or Vector3.one
@@ -791,6 +791,18 @@ function Stickman:reach_arm(i: number, hand: Vector3, bend: Vector3?, weight: nu
 	end
 	if bend then pole = pole:Lerp(bend, weight or 1) end
 	local elbow = joint(shoulder, hand, UPPER_ARM, FOREARM, pole)
+	-- A distant foregrip can straighten the IK chain. Keep the elbow below the
+	-- shoulder-to-palm line without moving the hand, muzzle or trigger arm.
+	if support and support > 0 then
+		local span = hand - shoulder
+		local dir = normalized(span)
+		local down = normalized(pole - dir * pole:Dot(dir))
+		local depth = (elbow - shoulder):Dot(down)
+		local target = min(.145, span.Magnitude * .24)
+		local extra = max(0, target-depth) * support * (1-(self.flipFold or 0))
+		-- Share the reach between the upper arm and forearm, allowing for the palm.
+		elbow += (down - dir * .17) * extra
+	end
 	local arm = self.arms[i]
 	stick(arm[1], shoulder, elbow)
 	local back = normalized(elbow - hand)
@@ -825,8 +837,8 @@ function Stickman:brace(parts, palm, left: Vector3, right: Vector3): boolean
 	return true
 end
 
-function Stickman:hold(gun, left_hand: Vector3, right_hand: Vector3)
-	self:reach_arm(1, gun.cf:PointToWorldSpace(left_hand))
+function Stickman:hold(gun, left_hand: Vector3, right_hand: Vector3, support: number?)
+	self:reach_arm(1, gun.cf:PointToWorldSpace(left_hand), nil, nil, support)
 	self:reach_arm(2, gun.cf:PointToWorldSpace(right_hand))
 end
 
