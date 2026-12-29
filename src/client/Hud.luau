@@ -353,7 +353,24 @@ function Hud:crosshair(g, camera: Camera, delta: number)
 	elseif spec and spec.trigger == "spin" then
 		amount, full = weapon.spin, C(1.0, 0.45, 0.2)
 	end
-	if amount > 0.02 and weapon.reload_left <= 0 then
+	if amount > 0 and spec and spec.trigger == "charge" then
+		local y = 31
+		local tint = C(.09,.64,1):Lerp(C(.86,1,1),amount^3)
+		c:rect(-58,y-3,116,13,BLACK,.78,"round")
+		for i = 0,9 do
+			local x = -54+i*11
+			local fill = math.clamp(amount*10-i,0,1)
+			c:rect(x,y,9,7,C(.16,.3,.39),.72)
+			if fill > 0 then
+				c:rect(x,y,9*fill,7,tint)
+				c:rect(x,y,9*fill,2,WHITE,.6)
+			end
+		end
+		for _, side in {-1,1} do
+			c:line(60*side,y-2,64*side,y+3,tint,1,2)
+			c:line(64*side,y+3,60*side,y+9,tint,1,2)
+		end
+	elseif amount > 0.02 and weapon.reload_left <= 0 then
 		local from, sweep = PI * 0.22, PI * 0.56
 		c:arc(0, 0, 30, from, from + sweep, 24, BLACK, 0.55, 5)
 		c:arc(0, 0, 30, from + sweep * (1 - amount), from + sweep, 24, if amount >= 0.99 then full else WHITE, 1, 3)

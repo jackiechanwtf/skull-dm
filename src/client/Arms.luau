@@ -675,18 +675,25 @@ return function(Guns, kit)
 		for i = 0, 2 do
 			turn(box(node, V(0.111, 0.055, 0.021), V(0, 0.009, 0.035 + i * 0.052), STEEL, "mod"), rotX(-0.5))
 		end
-		box(node, V(0.032, 0.036, 0.62), V(0, 0.062, -0.43), DARK)
-		box(node, V(0.032, 0.036, 0.62), V(0, -0.028, -0.43), DARK)
 		local coils = {}
-		for i = 0, 4 do
-			local z = -0.2 - i * 0.115
-			box(node, V(0.07, 0.13, 0.026), V(0, 0.017, z), STEEL)
-			for _, x in { -0.037, 0.037 } do
-				table.insert(coils, neon(node, V(0.008, 0.09, 0.03), V(x, 0.017, z), C(0.1, 0.3, 0.36)))
+		for _,side in {-1,1} do
+			local y = .017 + side*.047
+			box(node,V(.043,.027,.644),V(0,y,-.452),art.carbon,"mod")
+			box(node,V(.029,.008,.648),V(0,y+side*.017,-.454),art.nickel,"trim")
+			neon(node,V(.021,.004,.604),V(0,y-side*.015,-.432),CYAN)
+			box(node,V(.069,.048,.077),V(0,y,-.749),art.iron,"mod")
+			box(node,V(.072,.009,.05),V(0,y,-.752),art.copper,"accent")
+		end
+		for i = 0,4 do
+			local z = -.209 - i*.109
+			for _, side in {-1,1} do
+				local shell = box(node,V(.021,.129,.054),V(side*.032,.017,z),art.iron,"mod")
+				shell.cf *= rotX(-.15)
+				box(shell,V(.006,.111,.032),V(.013*side,0,0),art.copper,"accent")
+				table.insert(coils,neon(shell,V(.005,.084,.014),V(.018*side,0,0),C(.1,.3,.36)))
 			end
 		end
-		local core = neon(node, V(0.012, 0.012, 0.6), V(0, 0.017, -0.45), C(0.1, 0.3, 0.36))
-		box(node, V(0.05, 0.13, 0.03), V(0, 0.017, -0.765), art.nickel, "accent")
+		local core = neon(node,V(.016,.016,.646),V(0,.017,-.456),C(.1,.3,.36))
 		box(node, V(0.04, 0.016, 0.09), V(0, 0.083, 0.02), DARK)
 		for _, x in { -0.019, 0.019 } do
 			box(node, V(0.007, 0.046, 0.012), V(x, 0.112, 0.06), DARK)
@@ -849,44 +856,43 @@ return function(Guns, kit)
 
 	function Guns.katana(parent, skin: Color3)
 		local node = Node.new(parent)
-		box(node, V(0.032, 0.04, 0.25), V(0, 0, 0.055), BLACK, "wood")
-		for i = 0, 4 do
-			turn(box(node, V(0.035, 0.017, 0.017), V(0, 0, -0.035 + i * 0.044), art.copper, "accent"), rotX(0.785))
+		-- Black lacquer, woven grip and a continuous crimson cutting edge.
+		box(node,V(.033,.039,.249),V(0,0,.055),BLACK,"wood")
+		for i = 0,7 do
+			local z = -.047 + i*.029
+			turn(box(node,V(.035,.015,.015),V(0,0,z),art.copper,"accent"),rotX(.785))
+			for _, side in {-1,1} do
+				turn(box(node,V(.005,.046,.008),V(.019*side,0,z+.009),art.carbon,"mod"),rotX(side*.5))
+			end
 		end
-		box(node, V(0.04, 0.048, 0.022), V(0, 0, 0.188), GOLD, "accent")
-		for _,k in {-1,1} do
- turn(box(node,V(.016,.09,.019),V(k*.052,0,-.082),GOLD,"accent"),rotZ(k*.34))
- box(node,V(.018,.014,.026),V(k*.067,-.043,-.082),RED,"accent")
- end
- box(node, V(0.081, 0.096, 0.018), V(0, 0, -0.082), DARK, "mod")
-		turn(box(node, V(0.084, 0.084, 0.0185), V(0, 0, -0.082), DARK, "mod"), rotZ(0.785))
-		turn(box(node, V(0.076, 0.076, 0.02), V(0, 0, -0.082), GOLD, "accent"), rotZ(0.785))
-		box(node, V(0.024, 0.05, 0.035), V(0, 0, -0.108), GOLD, "accent")
-		-- клинок чуть изогнут, по лезвию идёт красное свечение
-		panel(node,.04,.047,.021,0,-.056,art.iron)
-		panel(node,.043,.051,.009,0,-.065,art.bronze)
-		panel(node,.038,.045,.022,0,.165,art.iron)
-		for i=0,4 do
-			panel(node,.037,.012,.012,0,-.035+i*.044,art.bronze,.785)
-			panel(node,.035,.041,.009,0,-.013+i*.044,art.carbon)
+		panel(node,.045,.049,.021,0,.19,art.iron)
+		panel(node,.046,.05,.006,0,.179,RED)
+		panel(node,.046,.054,.014,0,-.066,art.bronze)
+		for i = 0,7 do
+			local theta = i*math.pi/4
+			local guard = box(node,V(.051,.012,.017),V(0,0,-.082),BLACK,"mod")
+			guard.cf *= rotZ(theta) * CFrame.new(0,.056,0)
+			if i%2 == 0 then
+				local spoke = box(node,V(.012,.05,.014),V(0,0,-.082),art.iron,"mod")
+				spoke.cf *= rotZ(theta) * CFrame.new(0,.026,0)
+			end
 		end
-		panel(node,.029,.055,.009,0,-.122,art.carbon)
-		panel(node,.025,.048,.022,0,-.137,art.bronze)
-		local blade = {
-			{ V(0, 0.0, -0.245), 0.0, 0.25, 0.046 },
-			{ V(0, 0.009, -0.48), 0.07, 0.24, 0.043 },
-			{ V(0, 0.034, -0.69), 0.14, 0.2, 0.039 },
-		}
-		for _, piece in blade do
-			local at, lean, length, height = piece[1] :: Vector3, piece[2] :: number, piece[3] :: number, piece[4] :: number
-			turn(box(node, V(0.012, height, length), at, C(0.82, 0.85, 0.92)), rotX(lean))
-			turn(box(node, V(0.015, 0.012, length), at + V(0, height * 0.32, 0), C(0.45, 0.48, 0.56), "accent"), rotX(lean))
-			turn(box(node, V(0.014, 0.006, length), at - V(0, 0.004, 0), STEEL, "trim"), rotX(lean))
-			turn(neon(node, V(0.009, 0.003, length), at - V(0, height * 0.52, 0), C(.92,.24,.085)), rotX(lean))
+		panel(node,.026,.046,.039,0,-.11,art.bronze)
+		local function curve(t)
+			return V(0,.072*t*t,-.129-.727*t)
 		end
-		turn(box(node, V(.012,.029,.069), V(0,.057,-.809), C(0.82, 0.85, 0.92)), rotX(.26))
-		panel(node,.01,.015,.039,.071,-.855,SILVER,.47)
-		panel(node,.014,.008,.068,.066,-.809,STEEL,.26)
+		for i = 1,12 do
+			local a,b = curve((i-1)/12),curve(i/12)
+			local width = if i == 12 then .013 elseif i == 11 then .026 else .041-.0009*i
+			local length = (b-a).Magnitude
+			local pose = CFrame.lookAt((a+b)*.5,b)
+			local steel = box(node,V(.012,width,length),Vector3.zero,C(.08,.035,.055),"mod")
+			steel.cf = pose
+			local fuller = box(node,V(.014,width*.25,length),Vector3.zero,C(.48,.012,.037),"accent")
+			fuller.cf = pose*CFrame.new(0,-width*.12,0)
+			local edge = neon(node,V(.01,.004,length+.0002),Vector3.zero,C(1,.018,.036))
+			edge.cf = pose*CFrame.new(0,-width*.5,0)
+		end
 		return done({ muzzle = V(0, 0.05, -0.84), tip = V(0, 0.06, -0.85), hilt = V(0, 0, -0.2), left_rest = V(0, 0, 0.13),
 			right_rest = V(0, 0, -0.02) },
 			node, skin, { left = { "grip", 0.018, -0.02 }, right = { "grip", 0.018, -0.02 } })
