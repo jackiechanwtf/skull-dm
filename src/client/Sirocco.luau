@@ -7,10 +7,11 @@ local V, CF, rgb = Vector3.new, CFrame.new, Color3.fromRGB
 local unit = 1/35.5
 local palette = {
 	rgb(226,202,165),rgb(155,160,161),rgb(197,164,119),rgb(96,83,79),
-	rgb(213,152,99),rgb(239,204,150),rgb(233,176,112),rgb(85,65,56),
+	rgb(199,131,86),rgb(245,215,173),rgb(228,164,101),rgb(85,65,56),
 	rgb(155,91,47),rgb(178,113,61),rgb(61,52,48),rgb(81,59,48),
-	rgb(232,211,178),rgb(232,211,178),rgb(226,202,165),rgb(226,202,165),
-	rgb(22,91,111),rgb(183,54,33),rgb(255,230,174),rgb(233,165,49),
+	rgb(238,218,182),rgb(208,181,155),rgb(229,201,158),rgb(192,168,143),
+	rgb(15,100,111),rgb(197,57,34),rgb(255,232,177),rgb(235,162,43),
+	rgb(35,63,73),rgb(76,154,151),rgb(160,77,52),rgb(253,243,210),
 }
 -- Source X, floor height, source -Y, all relative to the map centre.
 local starts = {
@@ -29,7 +30,11 @@ return function(world,room)
 		if server then return end
 		local p = Instance.new(if kind==1 then "Part" else "WedgePart")
 		p.Anchored,p.CanCollide,p.CanTouch,p.CanQuery = true,false,false,false
-		p.Material,p.Color = Enum.Material.SmoothPlastic,palette[color]
+		p.Material = if color == 19 then Enum.Material.Neon elseif color == 9 or color == 10 or color == 12 then Enum.Material.Wood
+			elseif color == 2 or color == 3 then Enum.Material.Slate
+			elseif color >= 17 then Enum.Material.SmoothPlastic else Enum.Material.Sandstone
+		p.Color = palette[color]
+		p.CastShadow = math.min(size.X,size.Y,size.Z) > .035
 		p.Size,p.CFrame = size*S, cf.Rotation + cf.Position*S
 		p.Parent = room.model
 	end
@@ -50,12 +55,74 @@ return function(world,room)
 			trim(cf*CFrame.Angles(0,0,math.atan2(dy,dx)),math.sqrt(dx*dx+dy*dy),line,11)
 		end
 	end
+	-- Ceramic bands and inset shutters follow the local axes of intact façades.
+	local function facade(cf,w,h,x,z)
+		local cool = x < 0
+		local ink = if cool then 17 else 23
+		local rim = if cool then 22 else 20
+		local top = cf*CF(0,h/2-.16,0)
+		trim(top,w-.06,.24,ink)
+		trim(top*CF(0,-.17,0),w-.06,.055,24)
+		draw(1,top*CF(0,.1,.049),V(w-.05,.075,.105),13)
+		local seed = math.floor(math.abs(x/16+z/32))
+		local siteWall = (z < -1100 and math.abs(x)>820)
+		if siteWall or seed%4==0 then
+			local foot = cf*CF(0,-h/2+.24,0)
+			trim(foot,w-.05,.42,ink)
+			trim(foot*CF(0,.27,0),w-.05,.064,rim)
+			-- A small painted ceramic rosette breaks up the long solid walls.
+			local badge = cf*CF(w*.35,0,.03)*CFrame.Angles(0,0,math.pi/4)
+			trim(badge,.6,.6,ink)
+			trim(badge*CF(0,0,.021),.47,.47,24)
+			trim(badge*CF(0,0,.042)*CFrame.Angles(0,0,math.pi/4),.31,.31,rim)
+			trim(badge*CF(0,0,.063),.19,.19,ink)
+		end
+		if h < 4.4 or w < 4.6 or (not siteWall and seed%3 == 1) then return end
+		local panel = cf*CF(0,h/2-1.47,.012)
+		trim(panel,1.56,1.73,21)
+		for _,s in {-1,1} do
+			local wing = panel*CF(s*.36,0,.022)
+			trim(wing,.65,1.57,ink)
+			for j=-2,2 do
+				trim(wing*CF(0,j*.26,.023),.55,.073,rim)
+			end
+			draw(1,panel*CF(.83*s,0,.05),V(.11,1.83,.14),13)
+		end
+		draw(1,panel*CF(0,-.93,.077),V(1.95,.13,.22),13)
+		if siteWall then
+			local lamp = panel*CF(-1.32,-.53,0)
+			draw(1,lamp*CF(0,.25,.13),V(.08,.08,.28),11)
+			draw(1,lamp*CF(0,0,.235),V(.16,.37,.16),19)
+			for _,side in {-1,1} do draw(1,lamp*CF(0,side*.2,.235),V(.215,.054,.215),11) end
+			draw(1,lamp*CF(0,0,.32),V(.025,.35,.025),11)
+		end
+		local awning = panel*CF(0,.94,.18)*CFrame.Angles(.28,0,0)
+		for j=-3,3 do
+			local cloth = if j%2==0 then 24 else ink
+			draw(1,awning*CF(j*.28,0,0),V(.279,.05,.52),cloth)
+			draw(1,awning*CF(j*.28,-.076,.24),V(.279,.106,.039),cloth)
+		end
+	end
+
 	-- Block lettering on each site stays legible without external textures.
 	local function site(x,y,z,letter,color)
 		local base=CF(origin+V(x,y,z)*unit)*CFrame.Angles(-math.pi/2,0,0)
 		for _,s in {-1,1} do
 			trim(base*CF(0,s*1.67,0),3.48,.14,color)
 			trim(base*CF(s*1.67,0,0),.14,3.2,color)
+		end
+		for i=0,3 do
+			local corner = base*CFrame.Angles(0,0,i*math.pi/2)*CF(2.03,2.03,0)
+			trim(corner*CF(-.35,0,0),.78,.08,24)
+			trim(corner*CF(0,-.39,0),.08,.7,24)
+			trim(corner*CF(-.22,-.22,0)*CFrame.Angles(0,0,.785),.15,.15,20)
+		end
+		for i=0,3 do
+			local stripe = base*CFrame.Angles(0,0,i*math.pi/2)*CF(0,2.25,0)
+			trim(stripe,2.12,.044,24)
+			for _,side in {-1,1} do
+				trim(stripe*CF(.11*side,.087,0)*CFrame.Angles(0,0,side*.53),.252,.054,color)
+			end
 		end
 		local glyph=if letter=="A" then {"01110","10001","10001","11111","10001","10001","10001"}
 			else {"11110","10001","10001","11110","10001","10001","11110"}
@@ -102,9 +169,19 @@ return function(world,room)
 			world:add(cf,size)
 			draw(kind,cf,size,color)
 			if not server and math.abs(normal.Y)<.01 and w>1.15 and h>1.15 then
+				if b.Y > .99 and w>3.1 and h>3.2 and ((color>=5 and color<=7) or color==13 or color==14) then
+					facade(cf*CF(0,0,thick/2),w,h,x,z)
+				end
 				local door=color==12
 				if door or ((color==9 or color==10) and w<3.7 and h<3.7) then
-					frame(cf*CF(0,0,thick/2),w,h,door)
+					local plane = cf*CF(0,0,thick/2)
+					frame(plane,w,h,door)
+					if door and b.Y>.99 then
+						trim(plane*CF(0,0,.02),.055,h-.2,8)
+						for _,s in {-1,1} do
+							trim(plane*CF(s*.13,-.1,.035),.066,.2,20)
+						end
+					end
 				end
 			end
 			return
