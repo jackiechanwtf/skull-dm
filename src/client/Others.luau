@@ -580,6 +580,11 @@ function Others:pose_gun(actor, pitch: number)
 	elseif sprinting then
 		position, angles = Guns.sprint_pose(model.phase)
 	else
+		if Stance.longGun[kind] then
+			local stride = state.walk * (1-actor.draw_k)
+			position = rest:Lerp(V(.172,.35,-.347),stride):Lerp(Guns.shoulder(kind),actor.draw_k)
+			angles += V(.035,.36,-.055)*stride
+		end
 		local calm = model.calm
 		position += V(sin(model.idle_time * 0.85) * 0.016, sin(model.breath - 0.7) * 0.022, 0) * calm
 		position += V(0, 0, 0.14 * actor.kick - (if pistol then 0 else 0.07 * math.max(pitch, 0)))
@@ -641,9 +646,12 @@ function Others:pose_gun(actor, pitch: number)
 		position = V(Mathx.lerp(position.X, -position.X, wall), position.Y, position.Z)
 	end
 	gun.node.cf = basis + position
+	if model.flipFold and model.flipFold > 0 and Stance.longGun[kind] then
+		gun.node.cf = Guns.fold_pose(gun.node.cf, model.flipFold)
+	end
 	if special then
 		if kind ~= "katana" and kind ~= "bow" and not gun.guns then
-			Guns.keep_out(gun, model)
+			Guns.keep_out(gun, model, if not sprinting and Stance.longGun[kind] then actor.draw_k * (1-actor.reload) else 0)
 		end
 		state.belt = gun.node.cf:PointToObjectSpace(V(-0.2, 0.03, -0.14))
 		if kind == "bow" then
@@ -656,7 +664,7 @@ function Others:pose_gun(actor, pitch: number)
 			gun.right_hand.cf = CFrame.new(right)
 		end
 	elseif slot ~= 4 then
-		Guns.keep_out(gun, model)
+		Guns.keep_out(gun, model, if not sprinting and Stance.longGun[kind] then actor.draw_k * (1-actor.reload) else 0)
 		local thrown = self:pose_reload(actor, gun, kind)
 		if thrown then
 			left = thrown

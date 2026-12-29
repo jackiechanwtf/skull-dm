@@ -5,7 +5,7 @@ local roblox = require("@lune/roblox")
 local V, CF = roblox.Vector3, roblox.CFrame
 local random = { NextNumber = function() return math.random() end, NextInteger = function(_,a,b) return math.random(a,b) end }
 local client = {WaitForChild=function(_,key) return key end}
-local service = { IsServer = function() return true end, WaitForChild=function() return client end }
+local service = { IsStudio = function() return false end, IsServer = function() return true end, WaitForChild=function() return client end }
 local services = { GetService=function(_,key)
 	if key=="StarterPlayer" then return {WaitForChild=function() return service end} end
 	return service

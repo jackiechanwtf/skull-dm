@@ -79,8 +79,18 @@ end
 function Guns.sprint_pose(phase: number): (Vector3, Vector3)
 	local swing = math.sin(phase + .34)
 	local load = -math.cos(2 * phase - .88)
-	return V(.065 - .026*swing, .255 + .018*load, -.315 + .014*swing),
-		V(.105 - .032*load, .97 + .105*swing, -.135 + .036*swing)
+	return V(.099 - .034*swing, .337 + .016*load, -.388 + .022*swing),
+		V(.19 - .042*load, .72 + .092*swing, -.08 + .052*swing)
+end
+
+-- Keep both wrists on their grips while the upper body curls over the knees.
+function Guns.fold_pose(cf: CFrame, fold: number): CFrame
+	return cf:Lerp(CFrame.new(.055,.465,-.363) * Mathx.euler(.06,1.31,-.1), fold)
+end
+
+function Guns.shoulder(kind: string): Vector3
+	local at = Guns.AIMED[kind] or Guns.AIMED.rifle
+	return at + V(.012,.065,-.059)
 end
 
 local box = Node.box
@@ -193,10 +203,20 @@ local function corners(node, cf: CFrame, out)
 	end
 end
 
-function Guns.keep_out(parts, model)
+function Guns.keep_out(parts, model, shoulder: number?)
 	local points = {}
 	corners(parts.node, CFrame.identity, points)
 	local boxes = solids(model)
+	-- The stock can seat against the shoulder. Keep the receiver and barrel clear.
+	if shoulder and shoulder > 0 then
+		local cf = parts.node.cf
+		for i,point in points do
+			local rear = -(point-cf.Position):Dot(cf.LookVector)
+			if rear > .18 then
+				points[i] = point + cf.LookVector * ((rear-.18)*shoulder)
+			end
+		end
+	end
 	for _ = 1, 2 do
 		local total = Vector3.zero
 		for _, solid in boxes do

@@ -479,7 +479,7 @@ end
 
 function Stickman:acrobat(kind)
 	self.trickFrom = if kind and self.trick then self.root.cf else nil
-	self.trick, self.trickTime = kind, 0
+	self.trick, self.trickTime, self.flipFold = kind, 0, 0
 	if not kind then self.root.cf = CFrame.identity end
 end
 
@@ -490,17 +490,24 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	if self.trick then
 		local roll = self.trick == "roll"
 		self.trickTime += delta
-		local phase = min(self.trickTime / (if roll then .54 else .84), 1)
+		local phase = min(self.trickTime / (if roll then .54 else .56), 1)
 		local turn = smoothstep(0, 1, phase)
-		foldBody = sin(PI * phase)^2
-		local arc = if roll then 0 else .34
-		self.root.cf = CFrame.new(0, arc * foldBody, -.16 * sin(TAU*turn))
-			* rotZ((if roll then .34 else .08) * foldBody) * rotX(-TAU * turn)
+		if roll then
+			foldBody = sin(PI * phase)^2
+			self.root.cf = CFrame.new(0,0,-.16*sin(TAU*turn)) * rotZ(.34*foldBody) * rotX(-TAU*turn)
+		else
+			-- Gather before inversion, then extend for landing. Rotate around the tucked centre.
+			foldBody = smoothstep(0,.32,phase) * (1-smoothstep(.64,1,phase))
+			self.flipFold = foldBody
+			local pivot = V(0,.19,-.17) * foldBody
+			self.root.cf = CFrame.new(pivot) * rotX(-TAU*turn) * CFrame.new(-pivot)
+		end
 		if phase >= 1 or self.climbing or wl > .4 or sl > .3 then
 			self:acrobat(nil)
 			foldBody = 0
 		end
 	end
+	local flip = self.flipFold or 0
 	local ws, gap = wall_side or -1, wall_gap or 0.45
 	local flat = V(local_velocity.X, 0, local_velocity.Z)
 	local speed = flat.Magnitude
@@ -610,7 +617,7 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	end
 	self.look = lerp(self.look, self.look_goal * calm, 1 - math.exp(-5 * delta))
 	self.head.cf = CFrame.new(0, 0.525, 0)
-		* rotX(climb * 0.32 + CROUCH_LEAN * 0.9 * bend + ready * 0.85 + self.aim_pitch * HEAD_PITCH) * rotY(self.look - self.torso_turn * 0.8)
+		* rotX(-.55 * flip + climb * 0.32 + CROUCH_LEAN * 0.9 * bend + ready * 0.85 + self.aim_pitch * HEAD_PITCH) * rotY(self.look - self.torso_turn * 0.8)
 		* axis(tilt_axis, lean_angle * 0.8 - SLIDE_TILT * sl * 0.7) * rotX(-inhale * 0.035 * calm + 0.09 * jolt)
 	self.chest.scale = WIDE * V(1 + 0.028 * inhale, 1 + 0.016 * inhale, 1 + 0.07 * inhale)
 	-- на бегу плечи смотрят прямо вперёд и лишь чуть играют в такт шагам
@@ -693,10 +700,11 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 			local reach = math.sqrt(max(0, LEG * LEG - dz * dz - dx * dx))
 			foot += UP * (max(0, hip.Y - reach - 0.1 - foot.Y) * groundWeight)
 		end
-		foot = foot:Lerp(hip + V(.08 * side, -.49, .14), foldBody)
+		local folded = V(.08 * side, -.49, .14):Lerp(V(.015*side,-.26,-.093),flip)
+		foot = foot:Lerp(hip + folded, foldBody)
 		toe = lerp(toe, -.68, foldBody)
 		local ankle = foot + V(0, 0.1, 0)
-		local knee = joint(hip, ankle, THIGH, SHIN, FORWARD + RIGHT * (side * (0.28 * bend + .055 * groundWeight)))
+		local knee = joint(hip, ankle, THIGH, SHIN, FORWARD + RIGHT * (side * (0.28 * bend + .055 * groundWeight + .36 * flip)))
 		if sl > 0 then
 			local across = dir:Cross(UP) * 0.11 * side
 			local low = V(0, GROUND + SLIDE_HIP, 0) + across
@@ -777,6 +785,9 @@ function Stickman:reach_arm(i: number, hand: Vector3, bend: Vector3?, weight: nu
 	pole = pole:Lerp(V(0.2 * side, -0.25, 1), self.carry)
 	if self.poles then
 		pole = self.poles[i]
+	end
+	if self.flipFold and self.flipFold > 0 then
+		pole = pole:Lerp(V(.48*side,-.82,.38), self.flipFold)
 	end
 	if bend then pole = pole:Lerp(bend, weight or 1) end
 	local elbow = joint(shoulder, hand, UPPER_ARM, FOREARM, pole)

@@ -75,8 +75,8 @@ local RECOIL_SCATTER = 0.05
 local SETTLE_AFTER = 0.14
 
 local GUN_POS = Guns.REST.rifle
-local THIRD_AIM_LIFT = 0.34 -- насколько камера поднимается в прицеле от третьего лица
-local THIRD_AIM_WIDER = 9.0 -- и на сколько градусов приближает слабее, чем от первого
+local THIRD_AIM_HEIGHT = -.175 -- смещение от точки обзора к линии глаз
+local THIRD_AIM_WIDER = 4.0 -- и на сколько градусов приближает слабее, чем от первого
 
 -- Шаги перезарядки у каждой пушки: доля времени и что происходит
 local RELOADS = {
@@ -1082,10 +1082,9 @@ function Weapon:shake_camera(delta: number)
 	local extra = values.fov - FOV_NORMAL
 	local spec = self.specs[self.item.kind]
 	local aim_fov = (if spec then spec.fov else FOV_AIM) + extra * 0.5
-	local first = spec ~= nil and (values.aim_view == 1 or spec.sight ~= nil) and self.item.kind ~= "potion"
+	local first = spec ~= nil and (values.aim_view == 1 or spec.sight == "scope") and self.item.kind ~= "potion"
 	self.fp = if first and self.lobby == "" then self.ads_k else 0
-	-- прицел от третьего лица: камера чуть выше плеча и приближает слабее,
-	-- чтобы персонаж не закрывал полэкрана, а ствол было видно
+	-- В прицеле камера приближается к плечу, не меняя направление взгляда.
 	self.third_aim = if not first and spec and self.lobby == "" then self.ads_k else 0
 	if not first and spec then
 		aim_fov += THIRD_AIM_WIDER
@@ -1112,12 +1111,12 @@ function Weapon:shake_camera(delta: number)
 	end
 	local pivot_cf = self:pivot()
 	self.arm = V(
-		self:clear_side(shoulder * (self.frameScale or 1) * (1 - 0.12 * self.third_aim) + lean_x * 1.5 + side * 0.02 * bob + 0.35 * self.reload_blend, pivot_cf),
-		-dip * 0.032 * bob - player.land * 0.8 + values.cam_height + THIRD_AIM_LIFT * self.third_aim,
+		self:clear_side(shoulder * (self.frameScale or 1) * (1 - 0.44 * self.third_aim) + lean_x * 1.5 + side * 0.02 * bob + 0.35 * self.reload_blend, pivot_cf),
+		-dip * 0.032 * bob - player.land * 0.8 + values.cam_height + THIRD_AIM_HEIGHT * self.third_aim,
 		0)
 	-- кронштейн камеры: ближе, если сзади стена
 	local origin = (pivot_cf * CFrame.new(self.arm)).Position
-	local length = values.cam_distance
+	local length = values.cam_distance * lerp(1, .42, self.third_aim)
 	local hit = player.world:raycast(origin, origin - pivot_cf.LookVector * length)
 	if hit then
 		length = max(hit.distance - 0.2, 0.3)
@@ -1306,7 +1305,14 @@ function Weapon:pose_gun(engaged: boolean)
 		if pistol then
 			sway *= self.draw_k -- пока не целишься, шаг уже в самом беге
 		end
-		position = position:Lerp(Guns.AIMED[item.kind] or Guns.AIMED.rifle, self.ads_k)
+		local target = Guns.AIMED[item.kind] or Guns.AIMED.rifle
+		if Stance.longGun[item.kind] then
+			target = target:Lerp(Guns.shoulder(item.kind), self.third_aim)
+			local stride = math.min(self.walk,1) * (1-self.draw_k) * (1-self.ads_k)
+			position = position:Lerp(V(.172,.35,-.347),stride)
+			angles = V(.035,.36,-.055)*stride
+		end
+		position = position:Lerp(target, self.ads_k)
 		angles *= 1 - self.ads_k
 		position += V(
 			randf_range(-0.025, 0.025) * feel.jitter * self.gun_kick + sin(model.phase) * 0.018 * sway,
@@ -1426,6 +1432,9 @@ function Weapon:pose_gun(engaged: boolean)
 		twirl = spin
 	end
 	item.parts.node.cf = basis + position
+	if model.flipFold and model.flipFold > 0 and Stance.longGun[kind] then
+		item.parts.node.cf = Guns.fold_pose(item.parts.node.cf, model.flipFold)
+	end
 	-- пока копится заряд, ствол мелко дрожит
 	if self.charge > 0 then
 		local shiver = self.charge * 0.006
@@ -1435,7 +1444,8 @@ function Weapon:pose_gun(engaged: boolean)
 		Guns.climb(item.parts, feel.up * self.gun_kick + 0.6 * self.sg_kick)
 	end
 	if kind ~= "katana" and kind ~= "bow" and not item.parts.guns then
-		Guns.keep_out(item.parts, model)
+		local seat = if Stance.longGun[kind] then self.third_aim * (1-self.reload_blend) else 0
+		Guns.keep_out(item.parts, model, seat)
 	end
 	self.third_cf = item.parts.node.cf
 	if Stance.has(kind) then

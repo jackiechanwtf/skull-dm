@@ -300,7 +300,17 @@ local BOW_LOW = { V(-0.45, -0.85, 0.1), V(0.6, -0.75, 0.3) }
 local BOW_RUN = { V(-0.3, -0.6, 0.8), V(0.2, -0.25, 1) }
 
 -- Как стоит тело под ствол: разворот плеч и локти. nil: как с автоматом
+local longGun = { rifle=true, ak=true, burst=true, smg=true, vector=true, shotgun=true,
+	doublebarrel=true, autoshotgun=true, sniper=true, lmg=true, railgun=true, crossbow=true, launcher=true }
+Stance.longGun = longGun
+local RUN_ARMS = { V(-.57,-.78,.24), V(.77,-.65,.36) }
+local AIM_ARMS = { V(-.39,-.96,.14), V(.71,-.78,.23) }
+
 function Stance.body(kind: string, s): (number?, any)
+	if longGun[kind] and s.t==0 then
+		local aim = if s.sprint then 0 else math.max(s.ads or 0,s.ready or 0)
+		return nil, { RUN_ARMS[1]:Lerp(AIM_ARMS[1],aim), RUN_ARMS[2]:Lerp(AIM_ARMS[2],aim) }
+	end
 	if Guns.AKIMBO[kind] then
 		-- плечи прямо, обе руки одинаковые
 		return 0, if s.sprint then AKIMBO_RUN else AKIMBO_POLES
