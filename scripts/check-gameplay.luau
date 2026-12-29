@@ -28,6 +28,29 @@ for i=19,#skins.CHARACTERS do
 end
 assert(#skins.earned(50) == #skins.earned(29)+3)
 print("Cases, outfits, effects and acrobatics passed")
+-- A single unlocked piece must work on the default agent, including bare-face previews.
+local wardrobe = load("Wardrobe")
+for _,set in load("Sweat") do
+	local index = assert(skins.source("head",set.id))
+	local owned = {[skins.key("character",index)]=true}
+	for slot in set.parts do
+		local wear = skins.valid_wear(owned,1,{[slot]=set.id})
+		assert(wear[slot]==set.id, set.id.."/"..slot)
+		model:wear(skins.look(1,wear))
+	end
+	for _,face in wardrobe.ITEMS.face do
+		model:wear(wardrobe.compose({head=set.id,face=face.id}))
+		local shell,pack = false,false
+		for _,node in model.extras do
+			if node.from=="head" and node.cf.Y<.18 and node.size.Y>.05 and node.cf.Z>-.1 then shell=true end
+			if node.from=="back" then pack=true end
+		end
+		assert(shell and not pack, set.id.."/"..face.id)
+	end
+	model:wear(wardrobe.compose({back=set.id}))
+	assert(model.pack and #model.pack.children>0,set.id)
+end
+print("Independent Sweat pieces and mixed headgear passed")
 local dart = load("Dart")
 assert(math.abs(dart.speed-129.6)<.001)
 local world = load("World").new()
