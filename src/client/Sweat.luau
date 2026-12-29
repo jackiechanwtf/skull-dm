@@ -2,6 +2,8 @@
 local rgb,V = Color3.fromRGB,Vector3.new
 local coal,black,ice = rgb(27,30,37),rgb(9,10,14),rgb(232,242,251)
 local function outfit(id,name,tier,shape,body,trim,signal,about)
+	local heavy = shape=="helmet"
+	local armored = heavy or shape=="visor"
 	local function head(m,look,k)
 		if look.face.id=="bare" and shape~="visor" then k.eyes(black,false,.043) end
 		if shape=="runner" then
@@ -78,8 +80,18 @@ local function outfit(id,name,tier,shape,body,trim,signal,about)
 			k.eyes(signal,false,.061)
 		elseif shape=="helmet" then
 			for _,s in {-1,1} do
-				k.box(m.head,V(.111,.062,.032),V(s*.063,.153,-.131-k.push),black)
-				k.box(m.head,V(.085,.028,.009),V(s*.063,.154,-.151-k.push),signal,{metal=true})
+				k.box(m.head,V(.123,.078,.041),V(s*.061,.15,-.134-k.push),black)
+				-- Twin optics for Checkpoint, four compact tubes for Breach.
+				local quad = id=="breach"
+				local width = if quad then .071 else .096
+				local count = if quad then 2 else 1
+				for n=1,count do
+					local x = if quad then .041+(n-1)*.079 else .065
+					local at = V(s*x,.15,-.184-k.push)
+					k.box(m.head,V(width,width,.09),at,trim,{metal=true})
+					k.box(m.head,V(width*.81,width*.81,.018),at-V(0,0,.048),black)
+					k.box(m.head,V(width*.57,width*.57,.009),at-V(0,0,.059),signal,{neon=true})
+				end
 			end
 		elseif shape=="hood" then
 			for _,s in {-1,1} do
@@ -95,17 +107,61 @@ local function outfit(id,name,tier,shape,body,trim,signal,about)
 		end
 	end
 	local function top(m,_,k)
-		if shape=="helmet" then
-			k.box(m.chest,V(.33,.216,.063),V(0,.364,-.131),trim)
-			for i=-1,1 do k.box(m.chest,V(.085,.108,.032),V(i*.098,.321,-.176),body) end
-			k.box(m.chest,V(.117,.023,.012),V(.069,.43,-.17),signal)
+		for i,arm in m.arms do
+			local s = if i==1 then -1 else 1
+			if armored or (id=="hush" and i==1) or (id=="split" and i==2) then
+				local width = if heavy then .204 else .185
+				k.box(m.chest,V(width,.102,.21),V(.232*s,.466,0),trim,{rz=-s*.22})
+				k.box(m.chest,V(.033,.115,.18),V(.313*s,.411,0),body,{rz=s*.26})
+				k.box(m.chest,V(.038,.022,.13),V(.318*s,.413,0),signal,{rz=s*.26})
+			end
+			if armored or shape=="hood" or i==2 then
+				k.guard(arm[2],V(.163,.168,.117),V(0,0,-.021),trim)
+				k.guard(arm[2],V(.026,.126,.089),V(.081*s,0,-.022),body)
+			end
+		end
+		if heavy then
+			k.box(m.chest,V(.376,.235,.061),V(0,.373,-.131),trim)
+			k.box(m.waist,V(.353,.179,.063),V(0,.169,-.115),trim)
+			for _,s in {-1,1} do
+				k.box(m.chest,V(.065,.094,.263),V(.133*s,.466,0),trim)
+				k.box(m.waist,V(.107,.102,.067),V(.113*s,.154,-.17),body)
+				k.box(m.waist,V(.11,.031,.072),V(.113*s,.187,-.176),coal)
+			end
+			for i=-1,1 do
+				k.box(m.chest,V(.1,.123,.062),V(i*.112,.324,-.187),body)
+				k.box(m.chest,V(.105,.039,.069),V(i*.112,.37,-.192),coal)
+				k.box(m.chest,V(.022,.052,.014),V(i*.112,.348,-.229),trim)
+			end
+			k.box(m.chest,V(.103,.023,.012),V(.043,.437,-.165),signal)
+			if id=="checkpoint" then
+				k.box(m.chest,V(.058,.096,.051),V(-.119,.439,-.166),black)
+				k.box(m.chest,V(.012,.124,.012),V(-.135,.529,-.166),coal)
+			else
+				k.box(m.waist,V(.098,.145,.074),V(0,.14,-.178),coal)
+				k.box(m.waist,V(.058,.015,.008),V(0,.166,-.218),signal)
+			end
 		elseif shape=="runner" then
 			for _,s in {-1,1} do
+				if id=="laner" then
+					k.box(m.chest,V(.058,.248,.041),V(.111*s,.377,-.12),trim,{rz=-.18*s})
+					k.box(m.chest,V(.072,.103,.057),V(.103*s,.33,-.148),coal)
+				end
 				k.stripes(m.arms[if s<0 then 1 else 2][1],signal)
-				k.box(m.chest,V(.029,.233,.014),V(s*.102,.375,-.119),signal,{rz=-.37*s})
+				k.box(m.chest,V(.023,if id=="laner" then .092 else .213,.014),V(s*.102,if id=="laner" then .332 else .375,if id=="laner" then -.179 else -.119),signal,{rz=-.18*s})
 			end
 		elseif shape=="hood" then
-			k.box(m.chest,V(.38,.063,.272),V(0,.48,0),trim)
+			if id=="chill" then
+				k.box(m.chest,V(.413,.095,.298),V(0,.47,0),trim)
+				k.box(m.waist,V(.269,.114,.072),V(0,.164,-.131),trim)
+				k.box(m.waist,V(.185,.014,.009),V(0,.184,-.17),signal)
+			else
+				k.box(m.chest,V(.38,.063,.272),V(0,.48,0),trim)
+				for i=0,2 do
+					k.box(m.chest,V(.048,.122,.054),V(.047+i*.057,.307,-.139),trim,{rz=-.23})
+					k.box(m.chest,V(.038,.017,.056),V(.057+i*.057,.349,-.14),signal,{rz=-.23})
+				end
+			end
 			k.box(m.chest,V(.075,.29,.04),V(.03,.347,-.129),trim,{rz=-.64})
 			k.box(m.chest,V(.056,.05,.023),V(.034,.359,-.159),signal,{rz=-.64})
 		else
@@ -113,10 +169,30 @@ local function outfit(id,name,tier,shape,body,trim,signal,about)
 				k.box(m.chest,V(.38,.049,.245),V(0,.276+i*.055,0),trim)
 			end
 			k.box(m.chest,V(.016,.14,.012),V(-.104,.391,-.129),signal,{neon=true})
+			for _,s in {-1,1} do
+				k.box(m.waist,V(.15,.128,.045),V(s*.08,.176,-.114),trim,{rz=s*.18})
+				if id=="null" then
+					k.box(m.chest,V(.17,.066,.049),V(s*.078,.39,-.147),body,{rz=s*.44})
+					k.box(m.chest,V(.137,.012,.008),V(s*.078,.382,-.174),signal,{rz=s*.44,neon=true})
+				end
+			end
 		end
 	end
 	local function back(m,_,k)
-		if shape=="runner" or shape=="hood" then
+		if id=="null" or id=="pacer" then
+			for _,s in {-1,1} do
+				local tilt = if id=="null" then -.24*s else 0
+				k.box(m.chest,V(.101,.31,.095),V(.089*s,.365,.155),trim,{rz=tilt})
+				k.box(m.chest,V(.027,.222,.012),V(.089*s,.365,.205),signal,{rz=tilt})
+			end
+		elseif id=="hush" then
+			k.box(m.chest,V(.358,.085,.081),V(0,.465,.141),trim)
+			for i=0,1 do
+				local length = .39-i*.124
+				k.box(m.chest,V(.086,length,.038),V(.124-i*.102,.465-length/2,.168),trim,{rz=.22})
+				k.box(m.chest,V(.087,.024,.041),V(.16-i*.114,.502-length,.17),signal,{rz=.22})
+			end
+		elseif shape=="runner" or shape=="hood" then
 			k.box(m.chest,V(.297,.118,.053),V(0,.344,.133),trim,{rz=-.32})
 			k.box(m.chest,V(.194,.014,.009),V(.018,.355,.162),signal,{rz=-.32})
 			k.box(m.chest,V(.041,.062,.013),V(-.095,.374,.164),body,{rz=-.32})
@@ -136,6 +212,16 @@ local function outfit(id,name,tier,shape,body,trim,signal,about)
 	end
 	local function legs(m,_,k)
 		for i,leg in m.legs do
+			if armored or shape=="hood" or i==1 then
+				k.guard(leg[2],V(.204,.226,.143),V(0,0,-.054),trim)
+				k.guard(leg[2],V(.159,.066,.139),V(0,.112,-.039),body)
+				k.guard(leg[2],V(.093,.012,.022),V(0,.147,-.028),if heavy then trim else signal)
+			end
+			if (heavy and i==2) or (id=="split" and i==1) then
+				local side = if i==1 then -1 else 1
+				k.box(leg[1],V(.076,.171,.189),V(side*.129,0,0),trim)
+				k.box(leg[1],V(.079,.176,.052),V(side*.135,0,.065),black)
+			end
 			if shape=="runner" then
 				k.band(leg[1],.012,.045,if i==1 then -.106 else .106,0,.95,signal)
 			else
@@ -163,24 +249,11 @@ local function outfit(id,name,tier,shape,body,trim,signal,about)
 end
 
 local function silhouette(id,name,level,color)
-	-- Monochrome rewards rely on relief instead of accent colours.
-	local function head(m,look,k)
-		if look.face.id=="bare" then k.eyes(black,false,.043) end
-		k.box(m.head,V(.268,.058,.27),V(0,.229,0),color)
-		k.box(m.head,V(.266,.18,.044),V(0,.125,.115),color)
-		for _,s in {-1,1} do
-			k.box(m.head,V(.024,.169,.199),V(.125*s,.127,.006),color)
-		end
-	end
-	local function back(m,_,k)
-		k.box(m.chest,V(.23,.253,.05),V(0,.34,.134),color)
-		k.box(m.chest,V(.134,.134,.02),V(0,.34,.164),color,{rz=math.pi/4})
-	end
 	return {id=id,name=name,level=level,about=`Reach level {level}.`,parts={
-		head={name.." / Head",{covers=true,reward=true,swatch=color,build=head}},
+		head={name.." / Head",{covers=true,reward=true,swatch=color}},
 		face={name.." / Face",{skin=color,swatch=color,solid=true}},
 		top={name.." / Body",{jacket=color,sleeve=color}},
-		back={name.." / Back",{swatch=color,build=back}},
+		back={name.." / Back",{swatch=color}},
 		hands={name.." / Gloves",{hands=color}},
 		legs={name.." / Legs",{pants=color}},
 		shoes={name.." / Shoes",{shoe=color,solid=true}},
@@ -189,13 +262,13 @@ end
 
 return {
 	outfit("laner","Lane Eight","rare","runner",coal,black,ice,"Track stripes and a low cap."),
-	outfit("checkpoint","Checkpoint","rare","helmet",rgb(97,92,76),coal,rgb(246,180,69),"Sand helmet and amber goggles."),
+	outfit("checkpoint","Checkpoint","rare","helmet",rgb(97,92,76),coal,rgb(246,180,69),"Twin amber optics, field radio and ammo pouches."),
 	outfit("chill","Cold Queue","rare","hood",rgb(171,181,189),ice,coal,"Frost shell with a crossbody strap."),
 	outfit("split","Split Time","rare","runner",rgb(42,43,69),coal,rgb(153,255,86),"Lime track kit and midnight gloves."),
-	outfit("breach","Breach","epic","helmet",black,rgb(49,54,60),rgb(255,66,46),"Graphite plates and twin red lenses."),
+	outfit("breach","Breach","epic","helmet",black,rgb(49,54,60),rgb(255,66,46),"Quad night vision and a heavy plate carrier."),
 	outfit("pacer","Pacer","epic","visor",ice,rgb(144,162,183),rgb(33,255,231),"Ceramic ribs and a cyan visor."),
 	outfit("null","Zero Ping","legendary","visor",black,rgb(25,17,37),rgb(198,84,255),"Violet slit and segmented armor."),
-	outfit("hush","Hush","legendary","hood",black,coal,rgb(255,33,66),"Crimson gaze under a fitted hood."),
+	outfit("hush","Hush","legendary","hood",black,coal,rgb(255,33,66),"Crimson gaze, shoulder guard and a split scarf."),
 	silhouette("whiteout","Whiteout",30,rgb(255,255,255)),
 	silhouette("blackout","Blackout",50,rgb(0,0,0)),
 }

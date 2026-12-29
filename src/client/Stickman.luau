@@ -263,6 +263,10 @@ function Stickman:wear(look)
 		end
 		return node
 	end
+	function kit.guard(limb, size, offset, color)
+		local node = kit.box(limb, size, offset + V(0,0,limb.size.Z/2-.02), color)
+		node.jointOffset = offset
+	end
 	-- обхват руки или ноги на расстоянии z от середины: плюс к плечу и бедру
 	function kit.ring(limb, w: number, h: number, length: number, z: number, color: Color3, opts)
 		local node = kit.box(limb, V(w, h, length), V(0, 0, z), color, opts)
@@ -415,6 +419,12 @@ local function stick(node, a: Vector3, b: Vector3)
 	local y = z:Cross(x)
 	node.cf = CFrame.fromMatrix((a + b) / 2, x, y, z)
 	node.size = V(node.size.X, node.size.Y, length + 0.04)
+	-- Pads follow the elbow or knee even when the IK solver stretches a limb.
+	for _, child in node.children do
+		if child.jointOffset then
+			child.cf = CFrame.new(child.jointOffset + V(0,0,length/2))
+		end
+	end
 end
 
 -- Выстрел толкает тело: чем мощнее ствол, тем сильнее

@@ -38,6 +38,25 @@ for _,set in load("Sweat") do
 		assert(wear[slot]==set.id, set.id.."/"..slot)
 		model:wear(skins.look(1,wear))
 	end
+	if set.level then
+		model:wear(skins.look(index))
+		assert(#model.extras==0 and not model.pack, set.id)
+		continue
+	end
+	model:wear(skins.look(index))
+	for frame=1,36 do
+		model:animate(1/60,V.new(0,0,-9),0,0,1)
+		model:reach_arm(2,V.new(.28,.2,-.25-.18*math.sin(frame/6)))
+		local guards=0
+		for _,node in model.extras do
+			if node.jointOffset then
+				local joint=V.new(0,0,node.parent.size.Z/2-.02)
+				assert((node.cf.Position-joint-node.jointOffset).Magnitude<.001,set.id)
+				guards+=1
+			end
+		end
+		assert(guards>=5,set.id)
+	end
 	for _,face in wardrobe.ITEMS.face do
 		model:wear(wardrobe.compose({head=set.id,face=face.id}))
 		local shell,pack = false,false
