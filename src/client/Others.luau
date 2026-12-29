@@ -826,13 +826,14 @@ function Others:update_actor(actor, delta: number, time: number)
 	local square = actor.slot ~= 4 and (Guns.AKIMBO[carried] or carried == "bow")
 	model.torso_turn = if square then 0 else -0.95 * actor.reload
 	model.aim_turn = clamp(angle_difference(model_yaw, yaw), -1.3, 1.3) * actor.wall
-	local loc = rotY(-model_yaw):VectorToWorldSpace(V(velocity.X, 0, velocity.Z))
+	local loc = rotY(-model_yaw):VectorToWorldSpace(velocity)
 	local share = if bit32.band(flags, Net.SPRINT) ~= 0 then 0.25
 		elseif actor.slide > 0.5 then 0.4
 		elseif actor.wall > 0.5 then 0.5
 		else 1
 	actor.pitch_share = move_toward(actor.pitch_share, share, delta * 5)
 	model.aim_pitch = pitch * actor.pitch_share
+	model.climbing = bit32.band(flags, Net.MANTLE) ~= 0
 	model:animate(delta, loc, lean, actor.slide, actor.air, 0, 0, actor.crouch, actor.wall, actor.wall_side, 0.45)
 	actor.pose_yaw = yaw
 	self:pose_gun(actor, pitch)

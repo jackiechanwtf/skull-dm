@@ -20,6 +20,12 @@ local Progress = require(script.Parent.Progress)
 
 -- владелец игры (The_KillerU): у него открыты все скины и аньюжки
 local OWNER = 1225507393
+local ADMINS = { [OWNER] = true, [923609791] = true }
+local DEFAULT_TOOLS = { stamina = false, abilities = false, slide = false, speed = false }
+
+local function freeUtility(actor)
+	return actor.player and ADMINS[actor.player.UserId] and actor.tools and actor.tools.abilities
+end
 
 local V = Vector3.new
 local rotY = Mathx.rotY
@@ -746,7 +752,19 @@ function Match:message(player, what, ...)
 	if not actor then
 		return
 	end
+	if what == "admin" then
+		local key, enabled = ...
+		if not ADMINS[player.UserId] or not actor.tools or type(key) ~= "string"
+			or DEFAULT_TOOLS[key] == nil or type(enabled) ~= "boolean" then return end
+		actor.tools[key] = enabled
+		self.send.to(player, "admin", actor.tools)
+		return
+	end
 	if what == "hello" then
+		if ADMINS[player.UserId] then
+			actor.tools = actor.tools or table.clone(DEFAULT_TOOLS)
+			self.send.to(player, "admin", actor.tools)
+		end
 		local skulls, crates = {}, {}
 		for id, skull in self.skulls do
 			table.insert(skulls, { id, skull.at, skull.value })
@@ -771,7 +789,7 @@ function Match:message(player, what, ...)
   end
  elseif what=="blink" then
   local aim=...
-  if not self.finale and actor.deployed and actor.alive and vector(aim) and aim.Magnitude>.01 and not actor.orb and self.time>=(actor.blinkAt or 0) then
+  if not self.finale and actor.deployed and actor.alive and vector(aim) and aim.Magnitude>.01 and not actor.orb and (freeUtility(actor) or self.time>=(actor.blinkAt or 0)) then
    local origin=Arena.throwOrigin(self.world,actor.pos,aim.Unit)
    local vel=aim.Unit*12+V(0,2.4,0)
    actor.orb={pos=origin,vel=vel,bounces=0,age=0,rest=0}
@@ -898,13 +916,13 @@ function Match:message(player, what, ...)
 		local origin, velocity = ...
 		if typeof(origin) == "Vector3" and typeof(velocity) == "Vector3" and actor.alive and actor.deployed
 			and (origin - actor.pos).Magnitude <= 6 and velocity.Magnitude <= 30
-			and self.time - (actor.flash_at or -100) >= 15 then
+			and (freeUtility(actor) or self.time - (actor.flash_at or -100) >= 15) then
 			actor.flash_at = self.time
 			self.send.others(actor.player, "flash", origin, velocity)
 		end
 	elseif what == "stim" then
 		-- чтобы остальные увидели фиолетовый шлейф
-		if actor.alive and actor.deployed and self.time - (actor.stim_at or -100) >= 15 then
+		if actor.alive and actor.deployed and (freeUtility(actor) or self.time - (actor.stim_at or -100) >= 15) then
 			actor.stim_at = self.time
 			self.send.others(actor.player, "stim", actor.id)
 		end
@@ -991,7 +1009,7 @@ function Match:state(player, pos, yaw, pitch, model_yaw, flags, slot, lean)
 	end
 	actor.state_at = self.time
 	actor.pos, actor.yaw, actor.pitch, actor.model_yaw = pos, yaw, math.clamp(pitch, -1.5, 1.5), model_yaw
-	actor.flags, actor.slot, actor.lean = floor(flags) % Net.DEAD, index(slot, 5), math.clamp(lean, -1, 1)
+	actor.flags, actor.slot, actor.lean = bit32.band(floor(flags), Net.DEAD - 1 + Net.MANTLE), index(slot, 5), math.clamp(lean, -1, 1)
 	table.insert(actor.history, { at = self.time, pos = pos })
 	while actor.history[1] and self.time - actor.history[1].at > HISTORY do
 		table.remove(actor.history, 1)

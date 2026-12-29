@@ -40,18 +40,17 @@ local LEAN_PIVOT = 0.83
 local SLIDE_HIP = 0.3
 local SLIDE_TILT = 0.6
 local CROUCH_HIP = 0.42
-local CROUCH_LEAN = 0.5
+local CROUCH_LEAN = 0.39
 
 Stickman.RUN_STRIDE = 0.46
 local RUN_STRIDE = 0.46
 local SPRINT_STRIDE = 0.62
-local RUN_CADENCE = 1.57
-local SPRINT_CADENCE = 13.5
-local BOUNCE = 0.06
+local CLIMB_TIME = 0.26
+local BOUNCE = 0.052
 local HIP_SWAY = 0.04
 local TWIST = 0.12
 local RUN_LEAN = 0.07
-local SPRINT_LEAN = 0.38
+local SPRINT_LEAN = 0.23
 local READY_LEAN = 0.08
 local RUN_READY_LEAN = 0.2
 -- корпус идёт за взглядом вверх и вниз, голова доворачивает остальное
@@ -433,25 +432,35 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	local ws, gap = wall_side or -1, wall_gap or 0.45
 	local flat = V(local_velocity.X, 0, local_velocity.Z)
 	local speed = flat.Magnitude
-	local sprint = speed > self.sprint_from
+	local sprint = speed > self.sprint_from and cr < 0.2
+	local mounting = self.climbing == true
+	self.climbTime = if mounting then (self.climbTime or 0) + delta else 0
+	self.climbWeight = move_toward(self.climbWeight or 0, if mounting then 1 else 0, delta * (if mounting then 14 else 8))
+	local climb = smoothstep(0, 1, self.climbWeight)
+	if mounting then self.climbPhase = smoothstep(0, CLIMB_TIME, self.climbTime) end
+	local over = self.climbPhase or 0
+	local pace = smoothstep(4, 9.4, speed)
+	local moving = speed > 0.35 and ar < 0.35 and sl < 0.35 and wl < 0.35 and not mounting
 	local want = 0
-	if speed > 0.5 and ar < 0.5 then
-		want = if sprint then SPRINT_STRIDE elseif cr > 0.5 then RUN_STRIDE * 0.6 else RUN_STRIDE
-		if self.stride < 0.05 then
-			self.phase = PI * 0.5 - 0.7
-		end
+	if moving then
+		-- One contact per half cycle. Derive stride from distance travelled.
+		local rate = lerp(lerp(2.35, 4.65, smoothstep(0, 6.3, speed)), 5.3, pace)
+		rate = lerp(rate, 3.35, cr)
+		local support = lerp(0.52, 0.32, pace) + cr * 0.03
+		want = min(lerp(SPRINT_STRIDE, 0.29, cr), speed * support / rate)
+		if self.stride < 0.01 then self.phase = PI * 0.48 end
 		local before = floor((self.phase - PI * 0.5) / PI)
-		self.phase += delta * (if sprint then SPRINT_CADENCE else speed * RUN_CADENCE)
-		if sl < 0.5 and floor((self.phase - PI * 0.5) / PI) ~= before and self.on_step then
-			self.on_step(sprint)
-		end
+		self.phase += delta * PI * rate
+		if floor((self.phase - PI * 0.5) / PI) ~= before and self.on_step then self.on_step(sprint) end
 	end
-	self.stride = move_toward(self.stride, want, delta * 4)
-	-- насколько это спринт: плечи разворачиваются по ходу и корпус уходит вперёд
-	self.run_k = move_toward(self.run_k, if sprint and sl < 0.5 and wl < 0.5 then 1 else 0, delta * 6)
+	self.stride = lerp(self.stride, want, 1 - math.exp(-20 * delta))
+	self.run_k = move_toward(self.run_k, if moving then pace * (1 - cr) else 0, delta * 7)
 	local run = smoothstep(0, 1, self.run_k)
-	local dir = if speed > 0.5 then flat.Unit else self.last_dir
-	self.last_dir = dir
+	if moving then
+		local heading = self.last_dir:Lerp(flat.Unit, 1 - math.exp(-23 * delta))
+		self.last_dir = if heading.Magnitude > 0.1 then heading.Unit else flat.Unit
+	end
+	local dir = self.last_dir
 
 	-- отдача в теле пружинит: корпус откидывает назад и он возвращается
 	local step_time = min(delta, 1 / 30)
@@ -463,7 +472,17 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	local u = self:step_progress()
 	local stance = self:stance_side()
 	local dip = sin(u * PI)
-	local sway = stance * HIP_SWAY * dip * amount
+	local compression = (1 + cos((u - 0.14) * TAU)) * 0.5
+	local sway = stance * HIP_SWAY * dip * amount * (1 - 0.5 * cr)
+	local airborne = ar * (1 - wl) * (1 - sl) * (1 - climb)
+	if ar < 0.1 then self.lead = stance end
+	local rise = smoothstep(-1, 6, local_velocity.Y)
+	self.rise = lerp(self.rise or 0, rise, 1 - math.exp(-19 * delta))
+	local gather = self.rise * airborne
+	local fall = smoothstep(0, 6, -local_velocity.Y)
+	self.fall = lerp(self.fall or 0, fall, 1 - math.exp(-17 * delta))
+	self.landing = lerp(self.landing or 0, ld, 1 - math.exp(-22 * delta))
+	ld = min(self.landing, 0.15)
 
 	self.exertion = clamp(self.exertion + delta * (if sprint then 0.35 else -0.12), 0, 1)
 	self.breath = (self.breath + delta * TAU * lerp(0.36, 0.8, self.exertion)) % TAU
@@ -473,11 +492,11 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	local inhale = sin(self.breath) * (1 + self.exertion * 0.8)
 	local shift = (sin(self.idle_time * 0.85) * 0.65 + sin(self.idle_time * 0.31) * 0.35) * calm
 
-	-- с оружием на ходу чуть присаживаемся, как в старом Fortnite
-	local hip_y = GROUND + LEG - amount * (0.05 + BOUNCE * 0.85 * dip)
-	hip_y = lerp(hip_y, GROUND + LEG, ar) - ld - calm * 0.035 + inhale * 0.007
+	local hip_y = GROUND + LEG - 0.04 - min(amount, 1.2) * (0.046 + BOUNCE * compression)
+	hip_y = lerp(hip_y, GROUND + LEG - 0.075, ar) - ld * (1 - ar) + inhale * 0.006
 	local bend = smoothstep(0, 1, cr) * (1 - sl)
-	hip_y = lerp(hip_y, GROUND + CROUCH_HIP - dip * 0.02 * amount - ld * 0.3 + inhale * 0.007, bend)
+	hip_y = lerp(hip_y, GROUND + CROUCH_HIP + 0.028 - 0.026 * amount * compression - ld * 0.3, bend)
+	hip_y = lerp(hip_y, GROUND + 0.84 + 0.06 * over, climb)
 	hip_y = lerp(hip_y, GROUND + LEG - 0.14, wl)
 	sway += ws * 0.05 * wl
 	sway += shift * 0.055
@@ -489,12 +508,12 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 		lean_angle *= 0.3
 	end
 	lean_angle = lerp(lean_angle, 0, sl)
-	local roll_step = stance * 0.03 * dip * amount
+	local roll_step = stance * 0.022 * dip * amount
 	local upper_pos = V(sway, lerp(hip_y, GROUND + SLIDE_HIP, sl), 0.1 * bend)
 	-- корпус вперёд: немного стоя и заметно на бегу, в какую сторону ни идти
 	local ready = lerp(READY_LEAN, RUN_READY_LEAN, min(amount, 1)) * (1 - sl) * (1 - bend) * (1 - wl)
 	ready *= 1 - 0.7 * run
-	self.tilt = rotX(-CROUCH_LEAN * bend - ready) * axis(tilt_axis, SLIDE_TILT * sl - lean_angle)
+	self.tilt = rotX(-CROUCH_LEAN * bend - ready - 0.16 * gather - ld * 0.55 - climb * (0.47 - 0.2 * over)) * axis(tilt_axis, SLIDE_TILT * sl - lean_angle)
 	upper_pos += V(0, -0.022 * max(jolt, 0), 0.05 * jolt * (1 - sl))
 	self.upper.cf = CFrame.new(upper_pos) * self.tilt * rotY((self.torso_turn + self.aim_turn) * (1 - run) + shift * 0.06)
 		* rotX(self.aim_pitch * Stickman.TORSO_PITCH + 0.15 * jolt) * rotY(-0.11 * jolt)
@@ -507,45 +526,50 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	end
 	self.look = lerp(self.look, self.look_goal * calm, 1 - math.exp(-5 * delta))
 	self.head.cf = CFrame.new(0, 0.525, 0)
-		* rotX(CROUCH_LEAN * 0.9 * bend + ready * 0.85 + self.aim_pitch * HEAD_PITCH) * rotY(self.look - self.torso_turn * 0.8)
+		* rotX(climb * 0.32 + CROUCH_LEAN * 0.9 * bend + ready * 0.85 + self.aim_pitch * HEAD_PITCH) * rotY(self.look - self.torso_turn * 0.8)
 		* axis(tilt_axis, lean_angle * 0.8 - SLIDE_TILT * sl * 0.7) * rotX(-inhale * 0.035 * calm + 0.09 * jolt)
 	self.chest.scale = WIDE * V(1 + 0.028 * inhale, 1 + 0.016 * inhale, 1 + 0.07 * inhale)
 	-- на бегу плечи смотрят прямо вперёд и лишь чуть играют в такт шагам
-	local twist = sin(self.phase) * TWIST * amount * (1 - 0.45 * run)
+	local twist = sin(self.phase) * TWIST * amount * (0.46 + 0.38 * run) - climb * 0.18
 	-- бежишь с пистолетом в одной руке: плечи прямо, без винтовочного разворота
 	self.chest_turn = lerp(self.chest_turn, self.chest_goal, 1 - math.exp(-12 * delta))
 	local turn = self.chest_turn * (1 - run) * (1 - self.carry)
 	self.chest.cf = CFrame.new(0, inhale * 0.011, 0) * rotY(turn + twist)
-	self.waist.cf = rotY(turn * 0.5 + twist * 0.4)
+	self.waist.cf = rotY(turn * 0.5 - twist * 0.65)
 
 	for i = 1, 2 do
 		local side = if i == 1 then -1 else 1
 		local step = self.phase + (if i == 1 then 0 else PI)
 		local hip = V(0.112 * side + sway, hip_y, 0.1 * bend)
-		local lift = max(cos(step), 0) * (if sprint then 0.34 else lerp(0.2, 0.14, bend)) * amount
-		local stance_z = (if i == 1 then -0.1 else 0.08) * calm
-		local moving = clamp(self.stride / 0.2, 0, 1)
-		local kneel = lerp(if i == 1 then -0.22 else 0.3, if i == 1 then -0.06 else 0.1, moving)
-		stance_z = lerp(stance_z, kneel, bend)
-		local spread = lerp(0.135 + 0.04 * calm, 0.185, bend)
-		-- задняя нога уходит назад дальше, чем передняя вперёд, и после толчка вскидывает пятку
-		local ahead = max(-dir.Z, 0)
-		local swing = sin(step)
-		local along = swing * self.stride
-		if swing < 0 then
-			along *= 1 + 0.32 * ahead
-		end
-		along -= 0.07 * amount * ahead * (1 - cr)
-		local heel = max(-swing, 0) * smoothstep(-0.45, 0.35, cos(step)) * min(amount, 1.3) * ahead * (1 - cr)
-		lift += heel * 0.14
-		local foot = V(spread * side, GROUND + lift, stance_z) + dir * along
-		local toe = sin(step) * 0.35 * amount * -dir.Z - heel * 0.65
+		local phase = ((step - PI * 0.5) % TAU) / TAU
+		local support = lerp(0.52, 0.32, run) + 0.03 * bend
+		local swing = clamp((phase - support) / (1 - support), 0, 1)
+		local arc = sin(PI * swing)
+		local travel = if phase < support then 1 - 2 * phase / support else 2 * smoothstep(0, 1, swing) - 1
+		local lift = arc * arc * lerp(0.135 + 0.19 * run, 0.085, bend) * min(1, amount * 1.7)
+		local still = 1 - clamp(self.stride / 0.19, 0, 1)
+		local spread = lerp(0.135 + 0.035 * still, 0.21, bend)
+		local offset = side * (lerp(0.10, 0.245, bend) * still + 0.045 * bend)
+		local lateral = dir.X * travel * self.stride
+		-- Stagger side steps so the boots never cross through each other.
+		local x = side * max(0.075, spread + side * lateral)
+		local z = offset + travel * self.stride * dir.Z + side * math.abs(lateral) * 0.31
+		local foot = V(x, GROUND + lift, z)
+		local toe = -arc * (0.18 + 0.52 * run) * (1 - swing) * (1 - bend)
 		if ar > 0 then
-			local fwd = if i == 1 then -0.24 else 0.2
-			local in_air = hip + V(0.02 * side, -0.86, fwd)
-			in_air = in_air:Lerp(hip + V(0.04 * side, -0.55, fwd * 0.5), tk)
-			foot = foot:Lerp(in_air, ar)
-			toe = lerp(toe, -0.4, ar)
+			local leading = side == (self.lead or -1)
+			local fold = (1 - self.fall) * (0.46 + 0.54 * self.rise)
+			local depth = if leading then -0.15 - 0.20 * fold else 0.13 + 0.28 * fold
+			local drop = if leading then 0.94 - 0.34 * fold else 0.88 - 0.16 * fold
+			local target = hip + V(0.05 * side, -drop + 0.16 * tk, depth)
+			foot = foot:Lerp(target, ar)
+			toe = lerp(toe, if leading then -0.1 else -0.22 - 0.52 * fold, ar)
+		end
+		if climb > 0 then
+			local plant = if i == 2 then V(0.18, -0.32 - 0.59 * over, -0.40 + 0.30 * over)
+				else V(-0.15, -0.91 + 0.32 * over, 0.32 - 0.33 * over)
+			foot = foot:Lerp(plant, climb)
+			toe = lerp(toe, if i == 2 then 0 else -0.45, climb)
 		end
 		if wl > 0 then
 			local near = side == ws
@@ -553,7 +577,7 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 			foot = foot:Lerp(on_wall, wl)
 			toe = lerp(toe, if near then -0.25 else -0.8, wl)
 		end
-		local knee = joint(hip, foot, THIGH, SHIN, FORWARD)
+		local knee = joint(hip, foot, THIGH, SHIN, FORWARD + RIGHT * (side * 0.28 * bend))
 		if sl > 0 then
 			local across = dir:Cross(UP) * 0.11 * side
 			local low = V(0, GROUND + SLIDE_HIP, 0) + across
@@ -612,6 +636,13 @@ function Stickman:reach_arm(i: number, hand: Vector3, bend: Vector3?)
 		pole = self.poles[i]
 	end
 	pole = bend or pole
+	if i == 1 and (self.climbWeight or 0) > 0 then
+		local k = smoothstep(0, 1, self.climbWeight)
+		local push = self.climbPhase or 0
+		local brace = shoulder + V(-0.055, -0.15 - 0.33 * push, -0.53 + 0.27 * push)
+		hand = hand:Lerp(brace, k)
+		pole = pole:Lerp(V(-0.65, 0.1, 0.55), k)
+	end
 	local elbow = joint(shoulder, hand, UPPER_ARM, FOREARM, pole)
 	local arm = self.arms[i]
 	stick(arm[1], shoulder, elbow)

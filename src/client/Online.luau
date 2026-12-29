@@ -33,6 +33,17 @@ local function fingerprint(data): string
 	return table.concat(out, ";")
 end
 
+function Online:on_admin(options)
+	local player = self.ctx.player
+	player.admin = options
+	if not self.panel then
+		self.panel = require(script.Parent.Admin).new(player, function(key, enabled)
+			event:FireServer("admin", key, enabled)
+		end)
+	end
+	self.panel(options)
+end
+
 function Online.new(ctx)
 	local self = setmetatable({
 		ctx = ctx, me = 0, deployed = false, waiting = false, send_left = 0, names = {}, menu = nil, scores = {},
@@ -240,7 +251,7 @@ function Online:step(delta: number)
 		return
 	end
 	self.send_left = math.max(self.send_left + SEND, 0)
-	local flags = 0
+	local flags = if player.mantle then Net.MANTLE else 0
 	if player.sliding then
 		flags += Net.SLIDE
 	end
