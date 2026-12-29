@@ -343,7 +343,6 @@ function Match:kill(victim, attacker, from: Vector3?, how)
 			end
 		end
 		attacker.profile.dirty = true
-		self:send_profile(attacker)
 		if attacker.alive then
 			-- килл лечит: первые два полностью, дальше по серии всё слабее, чтобы лидер не катился снежным комом
 			local streak = (attacker.run or 0) + 1
@@ -355,6 +354,8 @@ function Match:kill(victim, attacker, from: Vector3?, how)
 	end
 	self.send.all("death", victim.id, if attacker then attacker.id else 0, victim.pos, from or victim.pos,
 		if how then how.gun else "", how ~= nil and how.head == true, how and how.gun=="revolver" and attacker and attacker.volt==true)
+	-- Send the kill confirmation before serializing inventory and mastery updates.
+	if attacker and attacker ~= victim and attacker.kind == "player" then self:send_profile(attacker) end
 	self.progress:on_kill(attacker, victim, how)
 	if attacker and attacker ~= victim and attacker.kind == "player" and attacker.kills >= Rules.FINALE_KILLS then
 		self:start_finale(attacker)

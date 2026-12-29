@@ -25,7 +25,8 @@ local randf_range, rotY, euler = Mathx.randf_range, Mathx.rotY, Mathx.euler
 local angle_difference, move_toward = Mathx.angle_difference, Mathx.move_toward
 local min, max, exp, sin, clamp = math.min, math.max, math.exp, math.sin, math.clamp
 
-local DELAY = 0.1 -- картинка чуть в прошлом, зато без рывков
+-- Leave a little over one 20 Hz snapshot between rendering and the server.
+local MIN_DELAY = .06
 local GONE = 0.45
 local BULLET_SPEED = 55.0
 local FALL_SHOWN = 2.4 -- сколько лежит тело игрока
@@ -241,8 +242,15 @@ end
 
 -- Снимок с сервера
 function Others:snapshot(list, time: number)
-	local sample = self.time - time
-	self.offset = if self.offset then min(self.offset + 0.002, sample) else sample
+	-- Multiple packets can carry the same snapshot. Update timing just once.
+	if not self.lastSnapshot or time > self.lastSnapshot then
+		if not self.lastSnapshot then self.renderTime = nil end
+		local sample = self.time - time
+		self.offset = if self.offset then min(self.offset + .002, sample) else sample
+		local late = max(0, sample-self.offset)
+		self.jitter = max((self.jitter or 0)*.91, min(late,.04))
+		self.lastSnapshot = time
+	end
 	for _, entry in list do
 		local actor = self.actors[entry.id]
 		if not actor then
@@ -429,18 +437,19 @@ function Others:targets()
 end
 
 -- Ближайшее попадание луча по живому бойцу
-function Others:ray(from: Vector3, to: Vector3)
+function Others:ray(from: Vector3, to: Vector3, wallDistance: number?)
 	local dir = to - from
 	local length2 = dir:Dot(dir)
 	if length2 < 1e-8 then
 		return nil
 	end
 	local best, result = 2, nil
- for _,actor in self.training or self.list do
+	local visibleEnd = if wallDistance then min(1,wallDistance/math.sqrt(length2)) else 1
+	for _,actor in self.training or self.list do
 		if not actor.present or actor.dead or actor.hp <= 0 or bit32.band(actor.flags, Net.SAFE) ~= 0 then
 			continue
 		end
-		local t = clamp((actor.pos - from):Dot(dir) / length2, 0, 1)
+		local t = clamp((actor.pos - from):Dot(dir) / length2, 0, visibleEnd)
 		if (from + dir * t - actor.pos).Magnitude > 1.8 then
 			continue
 		end
@@ -473,7 +482,7 @@ local function lerp_angle(a: number, b: number, t: number): number
 	return a + angle_difference(a, b) * t
 end
 
--- Где боец был DELAY секунд назад
+-- Интерполяция по времени сервера.
 local function sample_at(actor, time: number)
 	local samples = actor.samples
 	local count = #samples
@@ -1110,7 +1119,10 @@ end
 function Others:update(delta: number)
 	self.time += delta
 	self.frame_no += 1
-	local time = self.time - (self.offset or 0) - DELAY
+	-- Slow down briefly on jitter instead of rewinding an already displayed target.
+	local goal = self.time - (self.offset or 0) - MIN_DELAY - (self.jitter or 0)
+	local time = if self.renderTime and math.abs(goal-self.renderTime)<GONE then clamp(goal,self.renderTime,self.renderTime+delta*1.15) else goal
+	self.renderTime = time
 	if self.hidden then
 		return
 	end

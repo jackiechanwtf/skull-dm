@@ -859,18 +859,6 @@ function Stickman:hit_parts(root: CFrame)
 			limbs[node] = true
 		end
 	end
-	local skip = {}
-	local function exclude(node)
-		skip[node] = true
-		for _, child in node.children do
-			exclude(child)
-		end
-	end
-	for _, node in self.upper.children do
-		if node.nohit then
-			exclude(node)
-		end
-	end
 	-- волосы считаются всегда: под шляпой голова простреливается так же, как без неё
 	local hair = {}
 	for _, group in { self.hair_top, self.hair_rest } do
@@ -881,13 +869,13 @@ function Stickman:hit_parts(root: CFrame)
 	self.root:walk(root, Vector3.one, true, function(node, cf, scale, visible)
 		local size = node.size * scale
 		-- наряд и эффекты не в счёт: что ни надень, попасть одинаково легко
-		if node.cosmetic or node.role == "fx" or skip[node] or not (visible or hair[node]) then
+		if node.cosmetic or node.role == "fx" or not (visible or hair[node]) then
 			return
 		end
 		if min(size.X, size.Y, size.Z) >= 0.02 then
 			table.insert(list, { cf = cf, size = size, zone = if head[node] then "head" elseif limbs[node] then "limb" else "body" })
 		end
-	end)
+	end, false, true)
 	return list
 end
 

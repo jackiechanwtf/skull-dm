@@ -102,6 +102,8 @@ function R.build(world,crates)
 	end
 end
 function R.show(world,n)
+	-- Keep the city available for previews and the finale, outside the active scene.
+	if world.city then world.city.Parent = if n==1 then workspace else nil end
 	for id,room in world.rooms do room.model.Parent=if id==n then workspace else nil end
 end
 local UP = V(0,1,0)

@@ -91,6 +91,7 @@ end)
 -- блоки с включённым CanCollide станут стенами и полом
 local map_model = workspace:WaitForChild("Map")
 local world, map = Map(map_model)
+world.city = map_model
 local Arena = require(script.Parent.Arena)
 map.spawn = world.rooms[Arena.BLOOM].lobby
 local pads, spawn = map.pads, map.spawn
@@ -306,6 +307,7 @@ for _, zone in map.bushes do
 end
 
 local function fade_bushes(eye: Vector3, me: Vector3)
+	if not map_model.Parent then return end
 	for _, bush in bushes do
 		local near = false
 		for _, at in { eye, me } do

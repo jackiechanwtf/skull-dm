@@ -2021,7 +2021,7 @@ end
 -- Ближайшее из стен и бойцов
 function Weapon:ray(from: Vector3, to: Vector3)
 	local hit = self.player.world:raycast(from, to)
-	local bot = self.bots:ray(from, to)
+	local bot = self.bots:ray(from, to, if hit then hit.distance else nil)
 	if bot and (not hit or bot.distance < hit.distance) then
 		return bot
 	end
