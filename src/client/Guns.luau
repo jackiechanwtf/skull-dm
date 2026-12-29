@@ -87,6 +87,21 @@ local box = Node.box
 -- Коробка затвора с фасками и углублённым окном. Симметричные элементы
 -- проходят сквозь корпус одной деталью и видны с обеих сторон.
 local graphite, satin = C(0.065, 0.075, 0.095), C(0.39, 0.43, 0.48)
+-- Shared finish and centered profiles. Detail nodes inherit animation and visibility.
+local finishArt = {
+	sand = C(.68,.57,.405), bronze = C(.47,.385,.27), iron = C(.255,.275,.29),
+	carbon = C(.145,.16,.18), rubber = C(.064,.074,.086), nickel = C(.55,.59,.62),
+	walnut = C(.42,.255,.155), sage = C(.33,.37,.295), copper = C(.67,.33,.18),
+}
+local function panel(parent, w, h, d, y, z, color, angle, role)
+	local part = box(parent,V(w,h,d),V(0,y,z),color,role or "trim")
+	if angle then part.cf *= Mathx.rotX(angle) end
+	return part
+end
+
+local function pin(parent, w, y, z, color)
+	return panel(parent,w,.009,.009,y,z,color or finishArt.iron,.785)
+end
 local function receiver(node, width, height, length, y, z, finish)
 	box(node, V(width, height, length), V(0, y, z), finish)
 	for _, s in { -1, 1 } do
@@ -433,7 +448,7 @@ end
 
 function Guns.rifle(parent, skin: Color3)
 	local node = Node.new(parent)
-	local dark, metal, sand = C(.085,.096,.115), C(.22,.255,.29), C(.49,.43,.33)
+	local dark, metal, sand = C(.085,.096,.115), C(.22,.255,.29), finishArt.sand
 	local function tilt(size, pos, color, angle, role)
 		local part = box(node,size,pos,color,role)
 		part.cf *= Mathx.rotX(angle)
@@ -472,6 +487,14 @@ function Guns.rifle(parent, skin: Color3)
 	box(node,V(.022,.015,.1),V(0,-.108,.081),dark)
 	box(node,V(.019,.059,.014),V(0,-.084,.034),dark)
 	tilt(V(.014,.036,.014),V(0,-.079,.089),metal,.27,"accent")
+	panel(node,.093,.041,.117,-.057,-.104,metal,-.06)
+	panel(node,.075,.016,.28,.066,-.343,dark)
+	for j=0,5 do panel(node,.059,.009,.019,.082,-.21-j*.041,metal) end
+	panel(node,.06,.085,.043,-.134,.161,metal,-.3)
+	panel(node,.063,.016,.07,-.187,.176,dark,-.3)
+	pin(node,.112,.049,.093)
+	pin(node,.112,.01,-.159)
+	panel(stock[4],.083,.028,.022,.024,0,finishArt.carbon)
 	local mag = Node.new(node)
 	mag.cf = CFrame.new(Guns.MAG_POS)
 	box(mag,V(.061,.144,.095),V(0,.049,0),dark)
@@ -498,25 +521,39 @@ end
 function Guns.shotgun(parent, skin: Color3)
 	local node = Node.new(parent)
 	local steel = C(0.16, 0.16, 0.18)
-	local wood = C(0.45, 0.24, 0.1)
-	local gold = C(0.95, 0.68, 0.15)
+	local wood = finishArt.walnut
+	local gold = finishArt.bronze
 	receiver(node, 0.115, 0.14, 0.3, 0, 0, C(0.29, 0.28, 0.27))
-	box(node, V(0.12, 0.012, 0.22), V(0, -0.043, 0), gold, "accent")
+	box(node, V(.12,.007,.127), V(0, -0.043, 0), gold, "accent")
 	local barrel = box(node, V(0.07, 0.07, 0.6), V(0, 0.04, -0.44), steel)
 	box(node, V(0.05, 0.05, 0.48), V(0, -0.035, -0.38), steel)
 	local nose = {
-		box(node, V(0.095, 0.095, 0.05), V(0, 0.04, -0.72), gold, "accent"),
+		box(node, V(0.079, 0.079, 0.05), V(0, 0.04, -0.72), gold, "accent"),
 		box(node, V(0.02, 0.035, 0.03), V(0, 0.095, -0.72), gold, "accent"),
 	}
 	local stock = box(node, V(0.085, 0.13, 0.24), V(0, -0.05, 0.25), wood, "wood")
 	stock.cf = stock.cf * Mathx.rotX(-0.18)
 	box(node, V(0.07, 0.11, 0.08), V(0, -0.09, 0.12), wood, "wood")
+	local pump = box(node,V(.105,.095,.19),Guns.PUMP_POS,wood,"wood")
+	for i=-2,2 do panel(pump,.109,.063,.009,-.004,i*.029,steel,.17) end
+	panel(pump,.111,.017,.182,-.046,0,steel)
+	panel(node,.066,.092,.03,.004,-.574,steel)
+	panel(node,.059,.059,.029,-.035,-.61,finishArt.iron)
+	panel(node,.049,.01,.405,.078,-.375,finishArt.carbon)
+	panel(node,.025,.014,.108,-.106,.037,steel)
+	panel(node,.022,.052,.014,-.085,-.013,steel)
+	panel(node,.016,.039,.012,-.084,.044,gold,.3)
+	panel(stock,.09,.062,.157,.008,.017,finishArt.bronze)
+	panel(stock,.092,.144,.024,0,.119,steel)
+	panel(stock,.071,.021,.129,.061,.025,steel)
+	pin(node,.121,-.015,.104)
+	pin(node,.121,-.015,-.112)
 	local right = Guns.hand(node, Guns.RIGHT_HAND, skin, "trigger", 0.035, -0.066)
 	local shell = box(node, V(0.05, 0.05, 0.1), Vector3.zero, C(0.8, 0.1, 0.08), "shell")
 	shell.visible = false
 	return {
 		node = node,
-		pump = box(node, V(0.105, 0.095, 0.19), Guns.PUMP_POS, wood, "wood"),
+		pump = pump,
 		left_hand = Guns.hand(node, Guns.PUMP_HAND, skin, "under", 0.0525, 0.047),
 		left_style = { "under", 0.0525, 0.047 },
 		right_hand = right,
@@ -550,7 +587,7 @@ end
 function Guns.smg(parent, skin: Color3)
 	local node = Node.new(parent)
 	local dark = C(0.1, 0.11, 0.12)
-	local green = C(.29,.64,.59)
+	local green = finishArt.bronze
 	box(node,V(.058,.034,.211),V(0,.093,-.012),dark)
 	for j=0,5 do
 		box(node,V(.084,.079,.011),V(0,-.009,-.161-j*.024),C(.17,.21,.23),"mod")
@@ -559,7 +596,7 @@ function Guns.smg(parent, skin: Color3)
 	box(node,V(.065,.067,.089),V(0,.011,.17),dark)
 	box(node,V(.098,.039,.096),V(0,.013,.068),C(.095,.135,.158))
 	box(node,V(.047,.024,.126),V(0,-.078,.042),dark)
-	receiver(node, 0.092, 0.12, 0.32, 0, 0.01, C(0.17, 0.23, 0.25))
+	receiver(node, 0.092, 0.12, 0.32, 0, 0.01, C(.245,.31,.32))
 	vents(node, 0.079, 0.005, -0.256, 0.033, 0.042, 3)
 	box(node, V(0.07, 0.05, 0.3), V(0, 0.075, -0.01), dark)
 	box(node, V(0.075, 0.085, 0.14), V(0, -0.005, -0.22), dark, "wood")
@@ -573,13 +610,25 @@ function Guns.smg(parent, skin: Color3)
 		box(node, V(0.018, 0.018, 0.2), V(0.03, 0.02, 0.26), dark),
 		box(node, V(0.085, 0.11, 0.028), V(0, -0.02, 0.37), dark),
 	}
+	panel(wire[3],.036,.016,.202,-.01,-.092,dark,.31)
+	panel(wire[3],.086,.027,.014,.011,-.01,finishArt.iron)
+	panel(node,.074,.05,.101,-.06,-.075,dark)
+	panel(node,.081,.013,.105,-.081,-.075,finishArt.iron)
+	panel(node,.045,.02,.113,.113,-.018,finishArt.carbon)
+	for i=-2,2 do panel(node,.053,.009,.013,.126,i*.022-.018,dark) end
+	pin(node,.103,-.021,.096,finishArt.bronze)
+	pin(node,.099,-.021,-.131)
 	local grip = box(node, V(0.05, 0.11, 0.06), V(0, -0.1, 0.11), dark, "wood")
 	grip.cf = grip.cf * Mathx.rotX(-0.25)
 	box(node, V(0.018, 0.012, 0.08), V(0, -0.095, 0.04), dark)
 	box(node, V(0.018, 0.04, 0.012), V(0, -0.072, 0.004), dark)
-	return finish({ port = V(0.06, 0.04, -0.02), stock = wire, barrel = barrel, nose = nose }, node, V(0, -0.19, -0.075), V(0.05, 0.27, 0.075), dark,
+	local parts = finish({ port = V(0.06, 0.04, -0.02), stock = wire, barrel = barrel, nose = nose }, node, V(0, -0.19, -0.075), V(0.05, 0.27, 0.075), dark,
 		V(-0.06, 0.07, -0.13), V(0, -0.08, -0.22), V(0, -0.11, 0.13), V(0, 0.02, -0.43), skin,
 		{ left = { "under", 0.0375, 0.032 }, right = { "trigger", 0.025, -0.048 } })
+	panel(parts.mag,.054,.142,.014,-.005,-.012,finishArt.iron)
+	panel(parts.mag,.06,.021,.084,-.132,0,finishArt.carbon)
+	panel(grip,.054,.073,.042,-.003,0,finishArt.iron)
+	return parts
 end
 
 -- Desert Eagle: толстый затвор, треугольный ствол, большая рукоятка
@@ -591,12 +640,12 @@ end
 function Guns.revolver(parent, skin: Color3)
 	local node = Node.new(parent)
 	local silver = C(0.66, 0.68, 0.73)
-	local light = C(0.86, 0.88, 0.92)
+	local light = C(.775,.79,.815)
 	local shade = C(0.42, 0.44, 0.5)
 	local frame = C(0.13, 0.13, 0.15)
 	local rubber = C(0.07, 0.07, 0.08)
 	local dark = C(0.03, 0.03, 0.04)
-	local gold = C(0.95, 0.68, 0.15)
+	local gold = C(.68,.505,.28)
 
 	-- ствол: скошенные щёки дают тот самый треугольный профиль
 	box(node, V(0.076, 0.052, 0.21), V(0, 0.051, -0.165), silver)
@@ -640,9 +689,9 @@ function Guns.revolver(parent, skin: Color3)
 	-- рукоятка с наклоном назад, накладки и медальон
 	local grip = box(node, V(0.062, 0.175, 0.092), V(0, -0.098, 0.078), frame, "wood")
 	grip.cf = grip.cf * Mathx.rotX(-0.26)
-	local panel = box(node, V(0.072, 0.13, 0.068), V(0, -0.104, 0.08), rubber, "mod")
-	panel.cf = panel.cf * Mathx.rotX(-0.26)
-	local medal = box(node, V(0.078, 0.022, 0.022), V(0, -0.08, 0.074), gold, "accent")
+	local gripPad = box(node, V(0.072, 0.13, 0.068), V(0, -0.104, 0.08), rubber, "mod")
+	gripPad.cf = gripPad.cf * Mathx.rotX(-0.26)
+	local medal = box(node, V(0.078, 0.014, 0.014), V(0, -0.08, 0.074), gold, "accent")
 	medal.cf = medal.cf * Mathx.rotX(-0.26)
 	-- хвостовик рамы под курком
 	box(node, V(0.046, 0.018, 0.052), V(0, -0.008, 0.152), frame, "wood")
@@ -660,6 +709,12 @@ function Guns.revolver(parent, skin: Color3)
 	for _, x in { -0.019, 0.019 } do
 		box(slide, V(0.018, 0.026, 0.022), V(x, 0.066, 0.086), dark)
 	end
+	for i=0,3 do
+		panel(gripPad,.074,.005,.046,-.013-i*.012,0,frame)
+	end
+	pin(gripPad,.078,-.052,0,shade)
+	panel(slide,.087,.009,.041,.016,-.05,shade)
+	panel(slide,.084,.006,.083,-.018,-.033,shade)
 	local hammer = box(slide, V(0.024, 0.05, 0.024), V(0, 0.022, 0.114), dark)
 	hammer.cf = hammer.cf * Mathx.rotX(0.5)
 
@@ -677,10 +732,10 @@ end
 function Guns.lmg(parent, skin: Color3)
 	local node = Node.new(parent)
 	local dark = C(0.13, 0.14, 0.12)
-	local olive = C(0.33, 0.37, 0.2)
+	local olive = finishArt.sage
 	local brass = C(0.83, 0.64, 0.24)
 	receiver(node, 0.13, 0.14, 0.46, -0.015, 0.02, olive)
-	vents(node, 0.077, 0.024, -0.54, 0.055, 0.039, 5)
+	for i=0,3 do panel(node,.078,.015,.023,.023,-.616+i*.043,finishArt.rubber) end
 	box(node, V(0.072, 0.072, 0.45), V(0, 0.02, -0.43), dark)
 	local barrel = box(node, V(0.042, 0.042, 0.2), V(0, 0.02, -0.73), dark)
 	local nose = { box(node, V(0.085, 0.085, 0.07), V(0, 0.02, -0.83), dark, "accent") }
@@ -692,9 +747,24 @@ function Guns.lmg(parent, skin: Color3)
 		box(node, V(0.094, 0.15, 0.03), V(0, -0.035, 0.5), dark),
 	}
 	box(node, V(0.035, 0.035, 0.2), V(0, 0.16, -0.3), dark)
-	box(node, V(0.03, 0.08, 0.03), V(0, 0.11, -0.39), dark)
+	box(node, V(.03,.113,.03), V(0,.097,-.39), dark)
 	local grip = box(node, V(0.055, 0.12, 0.07), V(0, -0.13, 0.15), dark, "wood")
 	grip.cf = grip.cf * Mathx.rotX(-0.25)
+	panel(node,.078,.105,.065,-.009,.231,dark)
+	panel(lmg_stock[1],.095,.055,.194,.005,.012,olive)
+	panel(lmg_stock[1],.087,.026,.153,.071,.016,finishArt.carbon)
+	panel(node,.148,.055,.032,.014,-.655,dark)
+	for _,side in {-1,1} do
+		box(node,V(.038,.019,.052),V(side*.06,-.206,-.66),finishArt.carbon)
+	end
+	panel(node,.112,.014,.185,.021,-.332,finishArt.iron)
+	panel(node,.033,.108,.025,.096,-.217,dark,-.14)
+	panel(grip,.061,.071,.044,-.003,0,finishArt.iron)
+	panel(node,.021,.015,.118,-.104,.063,dark)
+	panel(node,.014,.064,.014,-.079,.012,dark)
+	pin(node,.138,-.04,.138,brass)
+	pin(node,.138,-.04,-.164,brass)
+	box(node,V(.129,.043,.144),V(-.011,-.091,-.071),dark)
 	local cover = group(node, V(0, 0.065, 0.2))
 	box(cover, V(0.136, 0.04, 0.27), V(0, 0, -0.135), olive)
 	box(cover, V(0.06, 0.028, 0.2), V(0, 0.032, -0.14), dark, "accent")
@@ -702,25 +772,30 @@ function Guns.lmg(parent, skin: Color3)
 	for i = 0, 4 do
 		box(belt, V(0.028, 0.022, 0.085), V(-0.006 - 0.01 * math.sin(i * 0.8), 0.02 - i * 0.036, 0), brass, "shell")
 	end
-	return finish({ cover = cover, cover_pos = V(0, 0.065, 0.2), belt = belt, port = V(0.08, 0.0, 0.0), stock = lmg_stock,
+	local parts = finish({ cover = cover, cover_pos = V(0, 0.065, 0.2), belt = belt, port = V(0.08, 0.0, 0.0), stock = lmg_stock,
 		barrel = barrel, nose = nose }, node,
 		V(-0.035, -0.19, -0.07), V(0.17, 0.19, 0.17), C(0.28, 0.32, 0.17),
 		V(0.085, 0.01, 0.06), V(0, -0.11, -0.3), V(0, -0.135, 0.17), V(0, 0.02, -0.87), skin,
 		{ left = { "under", 0.055, 0.05 }, right = { "trigger", 0.028, -0.055 } })
+	panel(parts.mag,.18,.022,.18,-.087,0,dark)
+	panel(parts.mag,.18,.021,.18,.073,0,dark)
+	panel(parts.mag,.175,.094,.119,0,0,olive)
+	panel(parts.mag,.179,.012,.077,.022,0,dark)
+	return parts
 end
 
 -- Kar98k: длинное дерево, открытый прицел и поворотный затвор
 function Guns.sniper(parent, skin: Color3)
 	local node = Node.new(parent)
 	local metal = C(0.13, 0.13, 0.14)
-	local wood = C(0.45, 0.25, 0.11)
-	local dark_wood = C(0.34, 0.18, 0.08)
+	local wood = C(.49,.314,.184)
+	local dark_wood = finishArt.walnut
 	local brass = C(0.85, 0.66, 0.26)
 	box(node, V(0.074, 0.092, 0.26), V(0, -0.008, 0.04), dark_wood, "wood")
 	box(node, V(0.066, 0.07, 0.52), V(0, -0.012, -0.34), wood, "wood")
 	box(node, V(0.05, 0.028, 0.4), V(0, 0.034, -0.34), dark_wood, "wood")
 	box(node, V(0.075, 0.033, 0.23), V(0, -0.037, -0.246), dark_wood, "wood")
-	vents(node, 0.071, 0.002, -0.345, 0.047, 0.025, 4)
+	panel(node,.069,.011,.217,-.008,-.287,dark_wood)
 	box(node, V(0.03, 0.03, 0.56), V(0, 0.038, -0.82), metal)
 	box(node, V(0.076, 0.09, 0.028), V(0, 0.0, -0.44), metal, "accent")
 	box(node, V(0.074, 0.084, 0.022), V(0, -0.004, -0.59), metal, "accent")
@@ -738,6 +813,18 @@ function Guns.sniper(parent, skin: Color3)
 	local butt = box(node, V(0.072, 0.135, 0.26), V(0, -0.078, 0.39), wood, "wood")
 	butt.cf = butt.cf * Mathx.rotX(-0.08)
 	local plate = box(node, V(0.076, 0.145, 0.022), V(0, -0.089, 0.525), metal)
+	panel(butt,.078,.075,.212,-.005,.014,dark_wood)
+	panel(butt,.066,.023,.163,.068,.018,finishArt.carbon)
+	panel(neck,.07,.04,.087,-.006,.008,dark_wood)
+	panel(node,.066,.053,.296,.032,.006,metal)
+	panel(node,.071,.016,.155,.037,-.021,finishArt.iron)
+	panel(node,.052,.044,.107,.026,-.654,finishArt.carbon)
+	panel(node,.04,.04,.032,.038,-1.082,finishArt.iron)
+	panel(node,.08,.019,.131,-.057,-.041,metal)
+	panel(node,.016,.043,.012,-.066,.032,metal,.29)
+	pin(node,.08,-.027,.091,brass)
+	pin(butt,.082,-.005,.087,brass)
+	pin(node,.073,-.009,-.385,brass)
 	local bolt = group(node, V(0, 0.05, 0.08))
 	box(bolt, V(0.075, 0.018, 0.018), V(0.056, -0.004, 0), metal)
 	box(bolt, V(0.034, 0.034, 0.034), V(0.098, -0.014, 0), metal, "accent")
@@ -1078,6 +1165,6 @@ function Guns.potion(parent, skin: Color3)
 	}
 end
 
-require(script.Parent.Arms)(Guns, { ANCHORS = ANCHORS, FLOURISH = FLOURISH, receiver = receiver, vents = vents })
+require(script.Parent.Arms)(Guns, { ANCHORS = ANCHORS, FLOURISH = FLOURISH, receiver = receiver, vents = vents, finishArt = finishArt, panel = panel, pin = pin })
 
 return Guns

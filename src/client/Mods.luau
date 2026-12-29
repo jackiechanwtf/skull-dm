@@ -131,7 +131,7 @@ function Mods.spec(gun: string, equipped)
 	spec.recoil_x, spec.recoil_y = 1, 1
 	spec.spread, spec.hip_spread, spec.reach = 1, 1, 1
 	spec.silenced, spec.laser, spec.sight = false, false, on.sight
-	spec.control = CONTROL[gun]
+	spec.control = CONTROL[gun] / (spec.kick or 1)
 	spec.mods = on
 
 	-- ads: сколько секунд вскидывать ствол к прицелу
