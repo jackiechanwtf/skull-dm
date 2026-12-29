@@ -22,8 +22,19 @@ for _,side in {-1,1} do
 	weapon.side_now=.9*side
 	weapon:shake_camera(1/60)
 	local camera=weapon:camera_cframe()
-	assert(camera.X*side>.45 and camera.X*side<.56 and math.abs(camera.Z-1.008)<.001 and math.abs(camera.Y-.725)<.001)
+	assert(math.abs(camera.X*side-.774)<.001 and math.abs(camera.Z-1.386)<.001 and math.abs(camera.Y-.725)<.001)
 	assert(camera.LookVector:Dot(V.new(0,0,-1))>.999)
+	weapon.ads_k=0
+	weapon:shake_camera(1/60)
+	local hip=weapon:camera_cframe()
+	assert(math.abs(hip.X*side-.9)<.001 and math.abs(hip.Z-2.1)<.001)
+	weapon.ads_k=1
+	player.world:add(CF.new(.75*side,.7,0),V.new(.1,2,3))
+	player.world:add(CF.new(0,.7,1.1),V.new(3,2,.1))
+	weapon:shake_camera(1/60)
+	local blocked=weapon:camera_cframe()
+	assert(math.abs(blocked.X*side-.5)<.001 and math.abs(blocked.Z-.85)<.001)
+	player.world=load("World").new()
 end
 spec.sight="scope"
 weapon:shake_camera(1/60)

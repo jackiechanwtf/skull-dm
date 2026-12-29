@@ -75,6 +75,8 @@ local RECOIL_SCATTER = 0.05
 local SETTLE_AFTER = 0.14
 
 local GUN_POS = Guns.REST.rifle
+local THIRD_AIM_DISTANCE = .66
+local THIRD_AIM_SIDE = .86
 local THIRD_AIM_HEIGHT = -.105 -- смещение от точки обзора к линии глаз
 local THIRD_AIM_WIDER = 4.0 -- и на сколько градусов приближает слабее, чем от первого
 
@@ -1101,6 +1103,7 @@ function Weapon:shake_camera(delta: number)
 	local grounded = player.body.on_floor and not player.sliding
 	self.walk = lerp(self.walk, if grounded then model.stride / model.RUN_STRIDE else 0, 1 - math.exp(-10 * delta))
 	local bob = self.walk * BOB_POWER * lerp(1, 0.3, self.ads_k) * (if player.sprinting then 1.4 else 1)
+	bob *= lerp(1, .5, self.third_aim)
 	local progress = model:step_progress()
 	local dip = sin(progress ^ 0.6 * PI)
 	local side = model:stance_side() * sin(progress * PI)
@@ -1111,12 +1114,12 @@ function Weapon:shake_camera(delta: number)
 	end
 	local pivot_cf = self:pivot()
 	self.arm = V(
-		self:clear_side(shoulder * (self.frameScale or 1) * (1 - 0.44 * self.third_aim) + lean_x * 1.5 + side * 0.02 * bob + 0.35 * self.reload_blend, pivot_cf),
+		self:clear_side(shoulder * (self.frameScale or 1) * lerp(1, THIRD_AIM_SIDE, self.third_aim) + lean_x * 1.5 + side * 0.02 * bob + 0.35 * self.reload_blend, pivot_cf),
 		-dip * 0.032 * bob - player.land * 0.8 + values.cam_height + THIRD_AIM_HEIGHT * self.third_aim,
 		0)
 	-- кронштейн камеры: ближе, если сзади стена
 	local origin = (pivot_cf * CFrame.new(self.arm)).Position
-	local length = values.cam_distance * lerp(1, .48, self.third_aim)
+	local length = values.cam_distance * lerp(1, THIRD_AIM_DISTANCE, self.third_aim)
 	local hit = player.world:raycast(origin, origin - pivot_cf.LookVector * length)
 	if hit then
 		length = max(hit.distance - 0.2, 0.3)
