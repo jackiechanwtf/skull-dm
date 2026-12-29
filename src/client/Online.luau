@@ -141,8 +141,8 @@ function Online:look()
 	event:FireServer("look", Config.values.skin, Config.values.gun_skin, Skins.wear())
 end
 
-function Online:open_case(amount: number, request: number)
-	event:FireServer("open_case", amount, request)
+function Online:open_case(amount: number, request: number, collection: string?)
+	event:FireServer("open_case", amount, request, collection)
 end
 
 function Online:on_case_result(ok, index, rarity, refund, effect, drops, request)

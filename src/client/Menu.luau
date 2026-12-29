@@ -1282,7 +1282,7 @@ function Menu:mountBack(panel)
 			self:set_preview(false)
 			self:rebuild()
 		elseif self.page=="cases" and self.case and (self.case.peek or self.case.state=="done") then
-			self.case={state="idle", filter=self.case.filter, odds=self.case.odds, amount=self.case.amount}
+			self.case={state="idle", collection=self.case.collection, filter=self.case.filter, odds=self.case.odds, amount=self.case.amount}
 			self:preview_skin()
 			self:rebuild()
 		else

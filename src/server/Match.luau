@@ -198,8 +198,8 @@ function Match:quit(player)
 end
 
 -- открыть кейс: кубик только здесь, клиенту уходит уже готовый ответ
-local function grant_case(profile, rng)
-	local index, rarity, effect, dry = Cases.roll(rng, profile.pity)
+local function grant_case(profile, rng, collection)
+	local index, rarity, effect, dry = Cases.roll(rng, profile.pity, collection)
 	profile.skulls -= Cases.PRICE
 	profile.pity = dry
 	local refund = 0
@@ -220,7 +220,8 @@ local function grant_case(profile, rng)
 	return { index = index, rarity = rarity, effect = effect, refund = refund }
 end
 
-function Match:open_case(actor, amount, request)
+function Match:open_case(actor, amount, request, collection)
+	if collection ~= nil and collection ~= "sweat" then return end
 	local profile = actor.profile
 	if amount == nil then amount = 1 end
 	if type(request) ~= "number" then request = nil end
@@ -233,7 +234,7 @@ function Match:open_case(actor, amount, request)
 	self.rng = self.rng or Random.new()
 	local drops = table.create(amount)
 	for i = 1, amount do
-		drops[i] = grant_case(profile, self.rng)
+		drops[i] = grant_case(profile, self.rng, collection)
 	end
 	profile.dirty = true
 	self.profiles:save(actor.id, profile)

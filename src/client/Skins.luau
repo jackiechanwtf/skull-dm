@@ -43,6 +43,11 @@ Skins.CHARACTERS = {
 	set("Gold Reaper", "Reward: reach level 25.", { level = 25 }, full("gold")),
 }
 
+for _, outfit in require(script.Parent.Sweat) do
+	table.insert(Skins.CHARACTERS,set(outfit.name,outfit.about,
+		{case=outfit.case,level=outfit.level,collection=outfit.collection},full(outfit.id)))
+end
+
 Skins.GUNS = {
 	{ name = "Standard" },
 	{ name = "Gold", price = 20, metal = C(0.9, 0.66, 0.16), accent = C(1.0, 0.88, 0.45), wood = C(0.11, 0.085, 0.07), shine = true },

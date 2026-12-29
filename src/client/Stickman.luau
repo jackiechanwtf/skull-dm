@@ -200,7 +200,7 @@ function Stickman:wear(look)
 	end
 	local skin = look.skin or Stickman.SKIN
 	for _, node in self.mats.mouth or {} do
-		node.color = C(skin.R * 0.55, skin.G * 0.55, skin.B * 0.55)
+		node.color = if look.face.solid then skin else C(skin.R * 0.55, skin.G * 0.55, skin.B * 0.55)
 	end
 	-- поверх балаклавы очки и маски сидят чуть дальше от лица
 	local push = if look.masked then 0.012 else 0
@@ -212,6 +212,7 @@ function Stickman:wear(look)
 	for _, node in self.suit do
 		node.visible = look.suit == true
 	end
+	for _,leg in self.legs do leg[4].color = if look.shoes.solid then look.shoe else BLACK end
 	self.hips[2].color = look.belt or BLACK
 	for _, node in self.hair_top do
 		node.visible = not look.hat and (not look.head or look.head.id~="demon")
