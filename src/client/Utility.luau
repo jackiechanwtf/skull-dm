@@ -34,7 +34,6 @@ Utility.RANGE = 32 -- метров до зацепа
 local HOOK_SPEED = 95.0 -- полёт крюка
 local PULL_SPEED = 23.0
 local PULL_ACCEL = 4.5 -- как быстро набирается скорость (доля за секунду)
-local STEER = 9.0 -- клавишами можно раскачаться вбок
 local PULL_LIMIT = 2.2
 local ARRIVE = 1.9
 local THROW_SPEED = 17.0
@@ -218,7 +217,7 @@ function Utility:refuse()
 end
 
 function Utility:use()
-	if self.cooldown > 0 then
+	if self.cooldown > 0 or (Utility.equipped() == "blink" and self:trackingOrb()) then
 		self:refuse()
 		return
 	end
@@ -322,7 +321,7 @@ function Utility:trail(): string?
 	return if self.tail > 0 then "blue" else nil
 end
 
--- Отцепиться. Скорость остаётся; jumped: прыжком, с подбросом вверх
+-- Release without a slingshot. Jump still gives a small vertical impulse.
 function Utility:release(jumped: boolean)
 	if not self:holding() then
 		return
@@ -338,12 +337,18 @@ function Utility:release(jumped: boolean)
 	end
 	local player = self.player
 	local body = player.body
+	-- Release at ordinary movement speed, without storing cable velocity for a slide.
+	local x = (if Input.held("right") then 1 else 0) - (if Input.held("left") then 1 else 0)
+	local z = (if Input.held("back") then 1 else 0) - (if Input.held("forward") then 1 else 0)
+	local limit = if Input.held("sprint") then player:sprint_speed() else player:run_speed()
+	local flat = Mathx.rotY(player.yaw):VectorToWorldSpace(Mathx.normalized(V(x, 0, z))) * limit
+	body.vel = flat + V(0, math.clamp(body.vel.Y, -5, 0), 0)
 	if jumped then
-		body.vel = Mathx.withY(body.vel, math.min(max(body.vel.Y, 0) + 4.5, 11))
+		body.vel = flat + V(0, 4.5, 0)
 		player.jump_audio.pitch_scale = 1.2
 		player.jump_audio:play()
 	end
-	-- в воздухе клавиши не тормозят разгон крюка, а двойной прыжок ещё есть
+	-- Keep the air jump available.
 	player.air_speed = max(Vector2.new(body.vel.X, body.vel.Z).Magnitude, player:run_speed())
 	player.jumps_used = 1
 end
@@ -386,7 +391,7 @@ function Utility:update(delta: number)
 	self.tail = if self:holding() then TAIL else max(self.tail - delta, 0)
 	-- насколько опущен ствол, пока стрелять нельзя
 	self.lower = math.clamp(self.lower + (if self:busy() then delta else -delta) * 9, 0, 1)
-	self.cooldown = max(self.cooldown - delta, 0)
+	self.cooldown = if self.player.admin.abilities then 0 else max(self.cooldown - delta, 0)
 	self.deny = max(self.deny - delta, 0)
 	local down, fire = Input.held("utility"), Input.fire()
 	self.thrown=max(0,(self.thrown or 0)-delta)
@@ -396,7 +401,7 @@ function Utility:update(delta: number)
 			self:release(false)
 		elseif self:targeting() then
 			self:deselect()
-		elseif (Utility.equipped()=="grapple" or Utility.equipped()=="blink") and self.cooldown<=0 then
+		elseif (Utility.equipped()=="grapple" or Utility.equipped()=="blink") and self.cooldown<=0 and not self:trackingOrb() then
    self.path=nil
 			local weapon = self.player.weapon
 			weapon:stop_actions()
@@ -471,8 +476,14 @@ function Utility:drive(delta: number, direction: Vector3)
 		self.time += delta
 		local to = self.anchor - self:chest()
 		local distance = to.Magnitude
-		local velocity = body.vel:Lerp(to.Unit * PULL_SPEED, 1 - exp(-PULL_ACCEL * delta))
-		body.vel = velocity + direction * (STEER * delta)
+		-- Pull directly towards the anchor, with no pendulum or lateral acceleration.
+		if distance < 0.001 then
+			self:release(false)
+			return
+		end
+		local axis = to / distance
+		local speed = math.max(0, body.vel:Dot(axis))
+		body.vel = axis * math.min(distance / delta, speed + (PULL_SPEED - speed) * (1 - exp(-PULL_ACCEL * delta)))
 		if body.vel.Y > 0 then
 			body.on_floor = false
 		end

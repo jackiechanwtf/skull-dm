@@ -945,7 +945,7 @@ function Weapon:update_extras(delta: number, item, aim_key: boolean)
 			self.swing, self.trail = nil, nil
 		end
 	end
-	self.dash_left = max(self.dash_left - delta, 0)
+	self.dash_left = if self.player.admin.abilities then 0 else max(self.dash_left - delta, 0)
 	if item.kind == "katana" and aim_key and not self.aim_was and self.dash_left <= 0 then
 		self.equip_left = 0
 		-- выпад туда, куда смотришь

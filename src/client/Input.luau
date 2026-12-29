@@ -67,7 +67,7 @@ end
 
 -- Игра сейчас принимает управление (не открыто меню Roblox и не набирают в чат)
 function I.captured(): boolean
-	return not Config.locked and I.focused and not GuiService.MenuIsOpen and UIS:GetFocusedTextBox() == nil
+	return not I.adminOpen and not Config.locked and I.focused and not GuiService.MenuIsOpen and UIS:GetFocusedTextBox() == nil
 end
 
 local function down(code): boolean

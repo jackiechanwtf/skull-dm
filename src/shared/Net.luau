@@ -1,5 +1,6 @@
 -- Что клиент и сервер передают друг другу: флаги позы и плотный снимок всех бойцов
 local Net = {}
+Net.MANTLE = 2048
 
 Net.SLIDE, Net.CROUCH, Net.AIR, Net.WALL, Net.WALL_RIGHT = 1, 2, 4, 8, 16
 Net.SPRINT, Net.ENGAGED, Net.RELOAD, Net.GUARD, Net.DEAD, Net.SAFE = 32, 64, 128, 256, 512, 1024

@@ -15,12 +15,12 @@ local ENTRY_SPEED = 5.0
 local MIN_SPEED = 9.0
 local MAX_SPEED = 17.0
 local DECAY = 0.6 -- как быстро тает разгон на стене, м/с за секунду
-local CARRY = 18.0 -- быстрее этого не разгоняемся
+local CARRY = 12.5 -- быстрее этого не разгоняемся
 local TIME = 1.4
 local GRAVITY = 5.0
-local JUMP_OUT = 8.5
+local JUMP_OUT = 5.6
 local JUMP_UP = 4.0
-local STEER = 6.0
+local CORNER_REACH = 1.05
 local COYOTE = 0.15
 
 local Wall = {}
@@ -58,7 +58,16 @@ function Wall:update(delta: number, direction: Vector3)
 		return
 	end
 	self.time += delta
-	local hit = self:ray(player.body.pos, -self.normal, self.gap + 0.35)
+	local pos = player.body.pos
+	local hit = self:ray(pos, -self.normal, math.min(self.gap + 0.35, CORNER_REACH))
+	-- Probe around a convex corner and anticipate the next facet on a concave run.
+	local ahead = self:ray(pos, self.tangent, 0.68)
+	if ahead and ahead.normal:Dot(self.normal) > 0.35 and math.abs(ahead.normal.Y) < 0.15 then
+		hit = ahead
+	elseif not hit then
+		hit = self:ray(pos, (-self.normal - self.tangent * 0.6).Unit, CORNER_REACH)
+	end
+	if hit and (math.abs(hit.normal.Y) > 0.15 or hit.normal:Dot(self.normal) < 0.35) then hit = nil end
 	local real = player.body.real
 	local holding = Input.held("forward") or direction:Dot(self.tangent) > 0.3
 	if not hit or player.body.on_floor or self.time > TIME * player.perks:more("wall", Perks.STEP.wall) or not holding or Input.held("back")
@@ -66,39 +75,26 @@ function Wall:update(delta: number, direction: Vector3)
 		self:release()
 		return
 	end
+	self.wall = hit.box
 	self:read(hit)
-	self.tangent = Mathx.normalized(self.tangent - self.normal * self.tangent:Dot(self.normal))
+	local along = Mathx.normalized(self.tangent - self.normal * self.tangent:Dot(self.normal))
+	self.tangent = self.tangent:Lerp(along, 1 - math.exp(-28 * delta)).Unit
 end
 
 function Wall:move(delta: number)
 	local player = self.player
 	self.speed = Mathx.move_toward(self.speed, MIN_SPEED * player.perks:more("wall", 0.1), DECAY * delta)
 	local body = player.body
-	body.vel = V(
-		self.tangent.X * self.speed - self.normal.X * 1.5,
-		math.max(body.vel.Y - GRAVITY * delta, -4),
-		self.tangent.Z * self.speed - self.normal.Z * 1.5
-	)
-end
-
-function Wall:steer(delta: number, direction: Vector3)
-	if direction == Vector3.zero then
-		return
-	end
-	local body = self.player.body
-	local flat = Vector2.new(body.vel.X, body.vel.Z)
-	local want = Vector2.new(direction.X, direction.Z) * math.max(flat.Magnitude, self.player:run_speed())
-	local gap = want - flat
-	local step = STEER * delta
-	flat = if gap.Magnitude <= step then want else flat + gap.Unit * step
-	body.vel = V(flat.X, body.vel.Y, flat.Y)
+	local pull = math.clamp((self.gap - 0.44) * 14, -0.5, 4)
+	local vertical = math.max(body.vel.Y - GRAVITY * delta, -4)
+	body.vel = self.tangent * self.speed - self.normal * pull + UP * vertical
 end
 
 function Wall:can_jump(): boolean
 	return self.riding or self.coyote > 0
 end
 
--- Толчок от стены: в сторону, а не вверх
+-- Aim the kick with yaw, always leaving enough clearance from the wall.
 function Wall:jump()
 	if self.riding then
 		self:release()
@@ -106,12 +102,14 @@ function Wall:jump()
 	self.coyote = 0
 	self.flight = true
 	self.action = ""
-	-- вся скорость вдоль стены уходит в прыжок, плюс толчок в сторону
-	local out = self.normal * JUMP_OUT + self.tangent * self.speed
+	local view = Mathx.rotY(self.player.yaw).LookVector
+	local away = math.max(0, view:Dot(self.normal))
+	local along = self.speed * (0.41 + 0.51 * view:Dot(self.tangent))
+	local out = self.normal * (JUMP_OUT + away * 2.4) + self.tangent * along
 	if out.Magnitude > CARRY then
 		out = out.Unit * CARRY
 	end
-	self.player.body.vel = out + UP * JUMP_UP
+	self.player.body.vel = out + UP * (JUMP_UP + math.max(0, math.sin(self.player.pitch)) * 1.6)
  self.wind=.28 self.windAt=self.player.body.pos
 	self.player.air_speed = out.Magnitude
 	self.player.jumps_used = 1
@@ -189,7 +187,7 @@ function Wall:try_grab(direction: Vector3)
 		if math.abs(face.Y) > 0.15 or math.abs(face:Dot(forward)) > 0.82 then
 			continue
 		end
-		if low.box == self.used_wall and face:Dot(self.used_normal) > 0.9 then
+		if self.used_wall and face:Dot(self.used_normal) > 0.9 and (low.box == self.used_wall or self.coyote > 0) then
 			continue
 		end
 		self.riding = true
@@ -200,7 +198,7 @@ function Wall:try_grab(direction: Vector3)
 		self:read(low)
 		self.tangent = Mathx.normalized(forward - self.normal * forward:Dot(self.normal))
 		local boost = player.perks:more("wall", 0.1)
-		self.speed = math.clamp(flat.Magnitude * boost, MIN_SPEED * boost, MAX_SPEED * boost)
+		self.speed = math.clamp(flat.Magnitude, MIN_SPEED * boost, MAX_SPEED * boost)
 		self.time = 0
 		body.vel = V(body.vel.X, math.clamp(body.vel.Y, -1, 2), body.vel.Z)
 		player.jumps_used = 1
