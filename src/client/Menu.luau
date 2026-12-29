@@ -345,7 +345,7 @@ function Menu:select_gun(id: string)
 	self:drop_preview()
 	self.mod_gun = id
 	if #Mods.options(id, self.mod_slot) == 0 then
-		self.mod_slot = "muzzle"
+		self.mod_slot = if #Mods.options(id,"muzzle") > 0 then "muzzle" else "grip"
 	end
 	self.denied = nil
 	self:show_mods()
@@ -530,7 +530,7 @@ function Menu:open_page(name: string, keep: boolean?)
 		self.mod_gun = self.ctx.online.profile.loadout[1]
 		self.mod_slot, self.mod_pick, self.denied = "sight", nil, nil
 		if #Mods.options(self.mod_gun, "sight") == 0 then
-			self.mod_slot = "muzzle"
+			self.mod_slot = if #Mods.options(self.mod_gun,"muzzle") > 0 then "muzzle" else "grip"
 		end
 		if self.state == "main" then
 			self:drop_preview()
@@ -1102,25 +1102,8 @@ function Menu:build_attachments(host)
 				put(id)
 			end, 18, "center", true)
 		else
-			local can = profile.loaded and profile.skulls >= mod.price
-			local key = Mods.key(gun, id)
-			local buy = self:button(host, 274, y, 98, 54, "", function()
-				self.mod_pick = id
-				if profile.loaded and profile.skulls >= mod.price then
-					online:mod_buy(gun, id)
-					self.mod_pick = nil
-				else
-					self.sounds.deny:play()
-					self.denied = key
-				end
-				self:show_mods()
-				self:rebuild()
-			end, 16, "center", can)
-			bold(label(buy, if can then "BUY" elseif self.denied == key then "NOT ENOUGH" else "PRICE",
-				if self.denied == key and not can then 12 else 14,
-				if can then WHITE else (if self.denied == key then BAD else MUTED), 0, 5, 98, 20, "center"))
-			bold(label(buy, tostring(mod.price), 19, WHITE, 18, 27, 36, 22, "right"))
-			skull_icon(buy, 70, 39, 0.75)
+			local rank = table.find(Mods.track(gun),id)
+			bold(label(host, `RANK {rank}`, 15, Theme.Highlight, 274, y, 98, 54, "center"))
 		end
 	end
 end
@@ -1137,7 +1120,14 @@ function Menu:build_showcase(host)
 		local box = frame(host, mid - 270, 86, 540, 296, WHITE, 0.95)
 		corner(box, 6)
 		self:gear_icon(box, gun, self:picked_mods(), 10, 8, 520, 280)
-		label(host, "Changes apply when you respawn", 14, ACCENT, left, 380, 420, 20)
+		local xp = (profile.weaponXP or {})[gun] or 0
+		local rank = Mods.rank(gun,xp)
+		local maxRank = #Mods.track(gun)
+		local goal = Mods.threshold(math.min(rank+1,maxRank))
+		local caption = if rank==maxRank then "MASTERED" else `RANK {rank}    {xp} / {goal} XP`
+		label(host,caption.."    •    Changes apply on respawn",14,ACCENT,mid-270,377,540,20,"center")
+		frame(host,mid-270,399,540,4,Theme.Raised)
+		frame(host,mid-270,399,540*xp/goal,4,Theme.Accent)
 	else
 		label(host, "drag to rotate", 13, MUTED, mid - 100, 90, 200, 18, "center")
 	end
@@ -1185,7 +1175,7 @@ function Menu:build_showcase(host)
 		end, 17, "center", active or (not owned and can))
 	end
 	if not owned then return end
-	-- у катаны, лука и других обвесов нет
+	-- Доступные слоты зависят от оружия.
 	for _, part in Mods.SLOTS do
 		if #Mods.options(gun, part.id) > 0 then
 			self:button(pane, w - 202, 157, 184, 46, if self.customizing then "Done" else "Attachments", function()
@@ -1641,7 +1631,49 @@ function Menu:build_gunsmith(screen)
   local change=if shown=="—" or math.abs(diff)<.001 then "—" else (if diff>0 then "+" else "")..fmt:format(diff)
   words(plate,change,x,81,cell-5,22,14,if change=="—" then fog elseif good then Theme.Health else Theme.Hot,mono)
  end
- words(host,"DRAG TO ROTATE",center-89,397,178,25,13,paper,mono,"center")
+	local track = Mods.track(id)
+	local xp = (prof.weaponXP or {})[id] or 0
+	local rank = Mods.rank(id,xp)
+	local nextRank = math.min(rank+1,#track)
+	local need = Mods.threshold(nextRank)
+	local reward = track[nextRank]
+	local name = Mods.FINISH[reward] or Mods.LIST[reward].title
+	local width = right-left
+	local bar = slab(host,left,if pale then 292 else 381,width,61,ink,.05)
+	local progress = if rank==#track then "MASTERED" else `{xp} / {need} XP   + {name}`
+	words(bar,`R{rank}   {progress}`,12,1,width-164,28,14,paper,mono)
+	local stride = (width-155)/#track
+	for i, prize in track do
+		local baseXP = Mods.threshold(i-1)
+		local f = math.clamp((xp-baseXP)/(Mods.threshold(i)-baseXP),0,1)
+		local x = 12+(i-1)*stride
+		slab(bar,x,32,stride-3,5,Theme.Raised,0,2)
+		if f>0 then slab(bar,x,32,(stride-3)*f,5,accent,0,2) end
+		words(bar,if Mods.FINISH[prize] then "◆" else tostring(i),x,37,stride-3,20,12,if i<=rank then accent else fog,mono,"center")
+	end
+	action(self,bar,width-137,10,125,40,if self.mastery then "STATS" else "REWARDS",function()
+		self.mastery = not self.mastery
+		self:rebuild()
+	end,"tile",14)
+	if self.mastery then
+		plate.Visible = false
+		local panel = slab(host,left,if pale then 168 else 451,width,114,ink,.02)
+		local cols = math.ceil((#track+1)/3)
+		local cellW = (width-12)/cols
+		local current = prof.mods[id] and prof.mods[id].finish
+		for n=0,#track do
+			local prize = track[n]
+			local finish = n==0 or Mods.FINISH[prize]
+			local labelText = if n==0 then "BASE" else Mods.FINISH[prize] or Mods.LIST[prize].title
+			local earned = n<=rank or (prize and prof.mods_owned[Mods.key(id,prize)])
+			action(self,panel,6+n%cols*cellW,6+math.floor(n/cols)*35,cellW-4,31,`{n}  {labelText}`,function()
+				if not earned or not owned then self.sounds.deny:play() return end
+				local slotName = if finish then "finish" else Mods.LIST[prize].slot
+				self.ctx.online:mod_equip(id,slotName,prize)
+				self.mod_pick = nil
+			end,if finish and current==prize then "hot" elseif earned then "paper" else "tile",12)
+		end
+	end
  action(self,host,right-180,85,180,43,"TEST WEAPON",function()self:testGun()end,"paper",17)
  if id=="revolver" then
   action(self,host,right-180,137,180,35,if Config.values.volt then "VOLT   ON" else "VOLT   OFF",function()

@@ -171,7 +171,7 @@ function Match:join(player)
 		-- щедрый режим: при входе у каждого не меньше SkullFloor черепов (атрибут Workspace, 0 выключает)
 		local floor = math.floor(tonumber(workspace:GetAttribute("SkullFloor")) or 0)
 		actor.profile.skulls = math.max(actor.profile.skulls, floor)
-		-- атрибут Workspace AllGuns: всем открыто всё оружие с обвесами
+		-- AllGuns открывает оружие, обвесы выдаются за опыт.
 		if workspace:GetAttribute("AllGuns") then
 			Profiles.grant_gear(actor.profile)
 		end
@@ -246,7 +246,7 @@ function Match:send_profile(actor)
 	self.send.to(actor.player, "profile", profile.skulls, Profiles.owned_list(profile),
 		table.clone(profile.loadout), profile.persistent, profile.loaded,
 		Profiles.mods_list(profile), Profiles.mods_copy(profile), profile.settings,
-		Profiles.skins_list(profile), profile.pity)
+		Profiles.skins_list(profile), profile.pity, profile.weaponXP)
 end
 
 function Match:save_all(wait: boolean?)
@@ -325,6 +325,20 @@ function Match:kill(victim, attacker, from: Vector3?, how)
 		-- каждый килл это череп на баланс, даже если стрелявший уже сам погиб
 		attacker.kills += 1
 		attacker.profile.skulls += 1
+		if how and Arsenal.valid(how.gun) and attacker.profile.loaded then
+			local id, p = how.gun, attacker.profile
+			local xp = p.weaponXP[id] or 0
+			local rank = Mods.rank(id,xp)
+			local track = Mods.track(id)
+			xp = min(Mods.threshold(#track),xp + (if how.head then 125 else 100))
+			p.weaponXP[id] = xp
+			for i = rank+1, Mods.rank(id,xp) do
+				local reward = track[i]
+				if Mods.valid(reward) then p.mods_owned[Mods.key(id,reward)] = true end
+				local title = Mods.FINISH[reward] or Mods.LIST[reward].title
+				self.send.to(attacker.player,"toast",`{Arsenal.GUNS[id].title} R{i}  •  {title} unlocked`, "weapon")
+			end
+		end
 		attacker.profile.dirty = true
 		self:send_profile(attacker)
 		if attacker.alive then
@@ -861,7 +875,7 @@ function Match:message(player, what, ...)
 			profile.settings = Config.clean(data)
 			profile.dirty = true
 		end
-	elseif what == "mod_buy" or what == "mod_equip" then
+	elseif what == "mod_equip" then
 		self:mods_message(actor, what, ...)
 	elseif what == "shot" then
 		self:shot(actor, ...)
@@ -952,20 +966,12 @@ function Match:mods_message(actor, what: string, gun, a, b)
 	if not Arsenal.valid(gun) then
 		return
 	end
-	if what == "mod_buy" then
-		local mod = a
-		if type(mod) == "string" and Mods.fits(gun, mod) and profile.loaded and profile.owned[gun]
-			and not profile.mods_owned[Mods.key(gun, mod)] and profile.skulls >= Mods.LIST[mod].price then
-			profile.skulls -= Mods.LIST[mod].price
-			profile.mods_owned[Mods.key(gun, mod)] = true
-			-- купленное сразу встаёт на ствол
-			local equipped = table.clone(profile.mods[gun] or {})
-			equipped[Mods.LIST[mod].slot] = mod
-			profile.mods[gun] = equipped
-			profile.dirty = true
-			self.send.to(actor.player, "bought", Mods.key(gun, mod))
-			self.profiles:save(actor.id, profile)
-		end
+	if not profile.loaded or not profile.owned[gun] then return end
+	if a == "finish" then
+		if b ~= nil and (not Mods.FINISH[b] or not Mods.unlocked(gun,profile.weaponXP[gun] or 0,b)) then return end
+		local equipped = table.clone(profile.mods[gun] or {})
+		equipped.finish = b
+		profile.mods[gun], profile.dirty = equipped, true
 	else
 		local slot, mod = a, b
 		local known = false

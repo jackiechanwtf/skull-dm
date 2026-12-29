@@ -163,10 +163,6 @@ function Online:equip(slot: number, id: string)
 	event:FireServer("equip", slot, id)
 end
 
-function Online:mod_buy(gun: string, mod: string)
-	event:FireServer("mod_buy", gun, mod)
-end
-
 -- mod = nil снимает обвес с этого места
 function Online:mod_equip(gun: string, slot: string, mod: string?)
 	event:FireServer("mod_equip", gun, slot, mod)
@@ -301,7 +297,7 @@ function Online:on_welcome(id: number, roster, skulls, bots_fire: boolean, crate
 end
 
 -- Банк черепов, купленное и лодаут
-function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, loaded: boolean, mods_owned, mods, settings, skins, pity)
+function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, loaded: boolean, mods_owned, mods, settings, skins, pity, weaponXP)
 	-- сохранённые настройки и скины берём один раз, при заходе; потом главный тот, кто играет
 	if loaded and not self.settings_ready then
 		self.settings_ready = true
@@ -319,6 +315,7 @@ function Online:on_profile(skulls: number, owned, loadout, persistent: boolean, 
 		profile.skins[key] = true
 	end
 	profile.pity = pity or 0
+	profile.weaponXP = weaponXP or {}
 	profile.mods = mods or {}
 	table.clear(profile.mods_owned)
 	for _, key in mods_owned or {} do

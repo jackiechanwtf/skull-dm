@@ -236,7 +236,13 @@ function Skins.gun()
 	return Skins.GUNS[math.clamp(Config.values.gun_skin, 1, #Skins.GUNS)]
 end
 
+local mastery = {
+	kintsugi = { metal=C(.055,.058,.067), wood=C(.22,.045,.06), mod=C(.11,.11,.14), accent=C(1,.68,.19), shine=true },
+	prism = { metal=C(.68,.84,.93), wood=C(.11,.17,.35), mod=C(.25,.37,.57), accent=C(.39,.95,1), shine=true },
+	eclipse = { metal=C(.052,.026,.097), wood=C(.14,.02,.08), mod=C(.095,.03,.13), accent=C(1,.045,.15), glow=true },
+}
 local function paint(node, look, hands: Color3)
+	look = mastery[node.finish] or look
 	for _, child in node.children do
 		if not child.size then
 			paint(child, look, hands) -- затвор, крышка и другие подвижные группы

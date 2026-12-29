@@ -879,6 +879,7 @@ end
 
 function Guns.attach(parts, gun: string, equipped)
 	strip(parts)
+	parts.node.finish = equipped.finish
 	local at = ANCHORS[gun]
 	local node = parts.node
 	local function add(parent, size: Vector3, pos: Vector3, color: Color3, role: string?)
@@ -922,6 +923,44 @@ function Guns.attach(parts, gun: string, equipped)
  end end
  neon(node,V(.084,.051,.009),V(0,.051,-.244),C(.23,.82,1))
  end
+	-- Relief inlays on the side faces follow moving groups and never cover sights.
+	if equipped.finish then
+		local surfaces = {}
+		local function gather(parent)
+			for _, child in parent.children do
+				local s = child.size
+				if s and s.Y >= .028 and s.Z >= .095 and child.role ~= "glass" and child.role ~= "hand" then
+					table.insert(surfaces,child)
+				elseif not s then gather(child) end
+			end
+		end
+		gather(node)
+		table.sort(surfaces,function(a,b) return a.size.Y*a.size.Z > b.size.Y*b.size.Z end)
+		for index=1,math.min(5,#surfaces) do
+			local panel = surfaces[index]
+			local w,h,d = panel.size.X,panel.size.Y,panel.size.Z
+			for _,side in {-1,1} do
+				local x = (w/2+.003)*side
+				for j=-1,1 do
+					local z = d*j*.265
+					if equipped.finish == "kintsugi" then
+						local seam = neon(panel,V(.006,.006,d*.305),V(x,0,z),C(1,.63,.1))
+						seam.cf *= Mathx.rotX((if j==0 then -1 else 1)*math.atan(.21*h/d*4))
+					elseif equipped.finish == "prism" then
+						local size = math.min(h*.61,d*.164)
+						local jewel = add(panel,V(.012,size,size),V(x,0,z),C(.41,.94,1),"glass")
+						jewel.cf *= Mathx.rotX(math.pi/4)
+						jewel.material,jewel.reflect = Enum.Material.DiamondPlate,.4
+					else
+						local width = math.min(h*.47,d*.12)
+						local ember = neon(panel,V(.006,width,width),V(x,0,z),C(1,.045,.18))
+						ember.cf *= Mathx.rotX(math.pi/4)
+						add(ember,V(.005,width*.72,width*.72),V(side*.005,0,0),BLACKOUT,"glass")
+					end
+				end
+			end
+		end
+	end
  local sight = equipped.sight
 	if sight then
 		local parent, top = node, at.top
