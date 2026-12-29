@@ -7,7 +7,7 @@ local shots = {
 	FREIGHT = {V(24,9,24),V(0,1.3,1),rgb(68,77,94)},
 	REACTOR = {V(-18,8,21),V(0,4,0),rgb(40,66,79)},
 	BLOOM = {V(13,11,23),V(0,6,0),rgb(251,212,196)},
-	SIROCCO = {V(-8,9,19),V(3,3,-7),rgb(130,197,225)},
+	SIROCCO = {V(-32,9,-21),V(-44,2,-39),rgb(130,197,225)},
 }
 
 return function(parent,world,index,name)
@@ -41,7 +41,7 @@ return function(parent,world,index,name)
 		if score>.00015 then table.insert(candidates,{p,score}) end
 	end
 	table.sort(candidates,function(a,b) return a[2]>b[2] end)
-	for i=1,math.min(520,#candidates) do
+	for i=1,math.min(if name=="SIROCCO" then 850 else 520,#candidates) do
 		local p = candidates[i][1]
 		local part = Instance.new(if p:IsA("WedgePart") then "WedgePart" else "Part")
 		if p:IsA("Part") then part.Shape=p.Shape end
