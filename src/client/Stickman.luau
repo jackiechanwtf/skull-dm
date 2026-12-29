@@ -426,6 +426,27 @@ function Stickman:sway(delta: number, velocity: Vector3, air: number, slide: num
 	m.extra += delta * (m.speed * 0.22 + air * 3)
 end
 
+-- Отсчёт от касания пяткой. При переносе носок сначала смотрит вниз,
+-- затем поднимается перед следующим шагом, сохраняя угол в момент касания.
+local function foot_pitch(phase, support, swing, drive)
+	local stance = min(phase / support, 1)
+	local land = if swing > 0 then smoothstep(0.52, 0.88, swing) else 1 - smoothstep(0, 0.34, stance)
+	local push = smoothstep(0.43, 1, stance)
+	local fold = smoothstep(0, 0.23, swing)
+	local release = 1 - smoothstep(0.25, 0.66, swing)
+	local down = lerp(0.63, 0.86, drive) * push + lerp(0.28, 0.56, drive) * fold
+	return lerp(0.36, 0.24, drive) * land - down * release
+end
+
+-- Ботинок и подошва вращаются вместе вокруг голеностопа.
+local BOOT_OFFSET = CFrame.new(0, -0.015, -0.05)
+local SOLE_OFFSET = CFrame.new(0, -0.082, -0.052)
+local function pose_boot(leg, foot, pitch)
+	local ankle = CFrame.new(foot + V(0, 0.1, 0)) * rotX(pitch)
+	leg[3].cf = ankle * BOOT_OFFSET
+	leg[4].cf = ankle * SOLE_OFFSET
+end
+
 function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number, slide: number?, air: number?,
 	tuck: number?, land: number?, crouch: number?, wall: number?, wall_side: number?, wall_gap: number?)
 	local sl, ar, tk, ld, cr, wl = slide or 0, air or 0, tuck or 0, land or 0, crouch or 0, wall or 0
@@ -579,10 +600,14 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 		-- Push behind the hip, then fold the heel before the knee leads.
 		local push = smoothstep(0, 0.18, swing) * (1 - smoothstep(0.18, 0.53, swing))
 		z += 0.24 * push * drive * strength
-		local toeOff = smoothstep(0.68 * support, support, phase) * (1 - smoothstep(0.06, 0.46, swing))
-		local heel = sin(PI * smoothstep(0.67, 1, swing))
-		local toe = (0.16 * heel - (0.38 + 0.65 * run) * recovery - (0.12 + 0.23 * run) * toeOff) * forward * strength
-		lift = max(lift, .108 * sin(toe), -.212 * sin(toe))
+		local toe = foot_pitch(phase, support, swing, drive) * forward * strength
+		-- Перекат вокруг края подошвы, пока она на земле. В махе свободен голеностоп.
+		local pivot = if toe > 0 then 0.108 else -0.212
+		local s, c = sin(toe), cos(toe)
+		local contact = 1 - recovery
+		z += (pivot * (1 - c) - 0.1 * s) * contact
+		local rise = pivot * s + 0.1 * (c - 1)
+		lift = max(rise, lift + rise * contact) + 0.045 * recovery * (1 - drive) * forward * strength
 		local foot = V(x, GROUND + lift, z)
 		if ar > 0 then
 			local leading = side == (self.lead or -1)
@@ -633,12 +658,17 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 			foot = foot:Lerp(slide_foot, sl)
 			toe = lerp(toe, 0, sl)
 		end
+		-- В высоком махе стопа следует за голенью, иначе носок складывается к колену.
+		if swing > 0 and forward > 0 and groundWeight > 0 and foot.Y > GROUND + 0.14 then
+			local shin = ankle - knee
+			local follow = smoothstep(0.14, 0.29, foot.Y - GROUND) * groundWeight * forward
+			local pitch = math.atan2(-shin.Z, -shin.Y)
+			toe = lerp(toe, min(toe, pitch + 0.22), 0.86 * follow)
+		end
 		local leg = self.legs[i]
 		stick(leg[1], hip, knee)
 		stick(leg[2], knee, foot + V(0, 0.1, 0))
-		local boot = rotX(toe)
-		leg[3].cf = CFrame.new(foot + V(0, 0.085, 0) + boot:VectorToWorldSpace(V(0, 0, -0.05))) * boot
-		leg[4].cf = CFrame.new(foot + V(0, 0.018, 0) + boot:VectorToWorldSpace(V(0, 0, -0.052))) * boot
+		pose_boot(leg, foot, toe)
 	end
 	for _, band in self.bands do
 		local size = band.node.size
@@ -657,9 +687,7 @@ function Stickman:pose_leg(i: number, hip: Vector3, foot: Vector3, knee: Vector3
 	local at = knee or joint(hip, foot, THIGH, SHIN, FORWARD)
 	stick(leg[1], hip, at)
 	stick(leg[2], at, foot + V(0, 0.1, 0))
-	local boot = rotX(toe or 0)
-	leg[3].cf = CFrame.new(foot + V(0, 0.085, 0) + boot:VectorToWorldSpace(V(0, 0, -0.05))) * boot
-	leg[4].cf = CFrame.new(foot + V(0, 0.018, 0) + boot:VectorToWorldSpace(V(0, 0, -0.052))) * boot
+	pose_boot(leg, foot, toe or 0)
 end
 
 -- 1 = левая рука, 2 = правая. hand в координатах upper. bend: куда смотрит локоть
