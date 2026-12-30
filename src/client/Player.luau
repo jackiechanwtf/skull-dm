@@ -368,6 +368,7 @@ function Player:respawn(pos: Vector3?, yaw: number?)
 	self.guard = Rules.GUARD_HP
 	self.stamina, self.grounded_time, self.stamina_denied = self:max_stamina(), 0, 0
 	self.jumpLimit, self.jumps_used, self.jump_buffer = nil, 0, 0
+	self.stepOffset = 0
 	self.leanV, self.slideV, self.airV, self.tuckV, self.crouchV = 0,0,0,0,0
 	self.air_blend, self.tuck, self.land = 0,0,0
 	self.hp = self:max_hp()
@@ -741,7 +742,16 @@ function Player:step(delta: number)
 
 	local impactSpeed = Vector2.new(body.vel.X, body.vel.Z).Magnitude
 	local fall = body.vel.Y
+	local floorY = body.pos.Y
 	self:move()
+	-- Absorb small step-ups and floor snaps without delaying jumps or falling.
+	local rise = body.pos.Y-floorY
+	local correction = self.stepOffset or 0
+	if on_floor and body.on_floor and body.floor_normal.Y > .999 and abs(rise) < .45 then
+		correction = clamp(correction-rise,-.32,.32)
+	end
+	self.stepOffset = correction*math.exp(-21*delta)
+	self.pivot_y += self.stepOffset*(1-self.slide_blend)*(1-self.crouch_blend)
 	if on_floor and not body.on_floor and self.sliding and fall <= 0 and self:can_stand() and not utility:pulling()
 		and body.vel:Dot(self.slide_dir) > 3 then
 		local pace = body.vel:Dot(self.slide_dir)

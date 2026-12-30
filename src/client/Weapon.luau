@@ -45,7 +45,7 @@ local MOUTH_POS = V(0.02, 0.645, -0.275)
 local POTION_COLOR = C(0.2, 0.7, 1.0)
 
 local ZONE_DAMAGE = Rules.ZONE
-local BOB_POWER = 1.0
+local BOB_POWER = .48
 local COMBO_TIME = 0.6
 local GIBS = 12
 local RELOAD_TURN = -0.95
@@ -536,6 +536,12 @@ function Weapon:reset()
 	self.shake, self.punch, self.roll, self.gun_kick, self.sg_kick, self.flash = 0, 0, 0, 0, 0, 0
 	self.cam_kick = Vector3.zero
 	self.cam_rot = CFrame.identity
+	self.cameraAim,self.cameraSpeed,self.fp,self.third_aim = 0,0,0,0
+	self.lastRight,self.lastLook,self.lastOrigin,self.lastPivot = nil,nil,nil,nil
+	self.prevCameraOffset,self.lastCameraOffset,self.cameraPos = nil,nil,nil
+	self.sideLimit,self.rearLimit,self.viewMode,self.aimFov = nil,nil,nil,nil
+	self.bobX,self.bobY,self.punchFov = 0,0,0
+	self.sideSpeed,self.wideSpeed,self.modeSpeed,self.aimFovSpeed = 0,0,0,0
 	self.crack = 0
 	self.shots, self.hit_time, self.combo, self.combo_left = 0, 0, 0, 0
 	self.pump_time, self.pump_event = 10, 9
@@ -606,8 +612,7 @@ function Weapon:equip(index: number)
 	self.shots = 0
 	self.rest = 10
 	self.ads, self.ads_k = 0, 0
-	self.cameraAim, self.cameraSpeed = 0, 0
-	self.prevCameraOffset = nil
+	-- Let the view finish zooming out after a weapon swap.
 	play(self.reload_audio, self.reload_sounds.equip)
 end
 
@@ -1099,21 +1104,46 @@ end
 
 -- Keep mouse rotation current while filling the gaps between physics ticks.
 function Weapon:render_camera(pivot: CFrame, alpha: number): (CFrame, number)
-	local view = self:camera_cframe(pivot)
-	if not self.prevCameraOffset then return view, self.cam_fov end
-	local previous = pivot:PointToWorldSpace(self.prevCameraOffset)
-	return view.Rotation + previous:Lerp(view.Position, alpha), lerp(self.prevCameraFov, self.cam_fov, alpha)
+	if not self.prevCameraOffset then return self:camera_cframe(pivot),self.cam_fov end
+	local offset = self.prevCameraOffset:Lerp(self.lastCameraOffset,alpha)
+	local rotation = self.prevCameraRot:Lerp(self.cam_rot,alpha)
+	return pivot * CFrame.new(offset) * rotation, lerp(self.prevCameraFov,self.cam_fov,alpha)
+end
+
+-- Never ease through a wall. Start closing before a corner and ease back
+-- out when space opens. The normal unobstructed aim path stays unchanged.
+local function recover(previous, velocity, allowed, desired, dt, ahead)
+	local target = if ahead then min(ahead,allowed) else allowed
+	local current = previous or allowed
+	if previous or target < allowed then
+		local eased,v = Mathx.damp(current,velocity,target,if target < current then 33 else 24,dt)
+		if eased < allowed then return eased,eased,v end
+	end
+	return allowed,if allowed < desired then allowed else nil,0
+end
+
+-- Sweep the boom a short distance along the player's motion and camera orbit.
+-- Limit prediction so rapid mouse turns never sample across the room.
+local function anticipate(world,origin,boom,travel,orbit,delta)
+	local motion = max(travel.Magnitude,(travel+orbit).Magnitude)
+	if motion < .008 then return nil end
+	local lead = min(.095/max(delta,.001),.8/motion)
+	local start = origin+travel*lead
+	local direction = boom+orbit*lead
+	local hit = world:raycast(start,start+direction)
+	if hit then return max(0,hit.distance-.2) end
+	return nil
 end
 
 function Weapon:shake_camera(delta: number)
-	local before = self.cameraAim
-	local zoom = self:step_camera_aim(delta)
-	self.prevCameraOffset = nil
-	if before ~= zoom then
-		self.prevCameraOffset = self:camera_cframe(CFrame.identity).Position
-		self.prevCameraFov = self.cam_fov
-	end
 	local player = self.player
+	if self.cameraPos and (player.body.pos-self.cameraPos).Magnitude > 3 then
+		self.lastCameraOffset,self.sideLimit,self.rearLimit = nil,nil,nil
+		self.lastRight,self.lastLook,self.lastOrigin,self.lastPivot = nil,nil,nil,nil
+	end
+	self.cameraPos = player.body.pos
+	self.prevCameraOffset,self.prevCameraRot,self.prevCameraFov = self.lastCameraOffset,self.cam_rot,self.cam_fov
+	local zoom = self:step_camera_aim(delta)
 	local model = player.model
 	local wall = player.wall
 	local values = Config.values
@@ -1129,9 +1159,15 @@ function Weapon:shake_camera(delta: number)
 	local spec = self.specs[self.item.kind]
 	local aim_fov = (if spec then spec.fov else FOV_AIM) + extra * 0.5
 	local first = spec ~= nil and (values.aim_view == 1 or spec.sight == "scope") and self.item.kind ~= "potion"
-	self.fp = if first and self.lobby == "" then zoom else 0
-	-- В прицеле камера приближается к плечу, не меняя направление взгляда.
-	self.third_aim = if not first and spec and self.lobby == "" then zoom else 0
+	local mode = if first then 1 else 0
+	if not self.viewMode or zoom == 0 then
+		self.viewMode,self.modeSpeed = mode,0
+	else
+		self.viewMode,self.modeSpeed = Mathx.damp(self.viewMode,self.modeSpeed,mode,28,delta)
+	end
+	local aiming = if spec and self.lobby == "" then zoom else 0
+	self.fp = aiming*self.viewMode
+	self.third_aim = aiming*(1-self.viewMode)
 	if not first and spec then
 		aim_fov += THIRD_AIM_WIDER
 	end
@@ -1141,56 +1177,100 @@ function Weapon:shake_camera(delta: number)
 	else
 		aim_fov = lerp(aim_fov, min(aim_fov * 0.9, values.fov * 0.8), slide)
 	end
-	self.fov_wide = lerp(self.fov_wide, wide + extra, 1 - math.exp(-18 * delta))
-	self.fov = lerp(self.fov_wide, aim_fov, zoom)
+	self.fov_wide,self.wideSpeed = Mathx.damp(self.fov_wide,self.wideSpeed,wide+extra,26,delta)
+	if not self.aimFov or zoom == 0 then
+		self.aimFov,self.aimFovSpeed = aim_fov,0
+	else
+		self.aimFov,self.aimFovSpeed = Mathx.damp(self.aimFov,self.aimFovSpeed,aim_fov,28,delta)
+	end
+	self.fov = lerp(self.fov_wide,self.aimFov,zoom)
 	local lean_x, lean = player.lean_x, player.lean
 	local grounded = player.body.on_floor and not player.sliding
 	self.walk = lerp(self.walk, if grounded then model.stride / model.RUN_STRIDE else 0, 1 - math.exp(-10 * delta))
 	local bob = self.walk * BOB_POWER * lerp(1, 0.3, zoom) * (1 + .4 * (model.run_k or 0))
 	bob *= lerp(1, .5, self.third_aim)
 	local progress = model:step_progress()
-	local dip = sin(progress ^ 0.6 * PI)
+	local dip = sin(progress * PI)^2
 	local side = model:stance_side() * sin(progress * PI)
-	self.side_now = lerp(self.side_now, values.cam_side * values.cam_shoulder, 1 - math.exp(-14 * delta))
+	self.side_now,self.sideSpeed = Mathx.damp(self.side_now,self.sideSpeed,values.cam_side*values.cam_shoulder,24,delta)
 	local shoulder = self.side_now
 	if sign(self.side_now) == wall.side then
-		shoulder = lerp(self.side_now, -self.side_now * 0.8, wall.blend)
+		shoulder = lerp(self.side_now, -self.side_now * .8, wall.blend)
 	end
 	local pivot_cf = self:pivot()
+	local follow = 1-math.exp(-27*delta)
+	self.bobX = lerp(self.bobX or 0,side*.02*bob + .35*self.reload_blend,follow)
+	self.bobY = lerp(self.bobY or 0,-dip*.032*bob,follow)
 	local offset = shoulder * (self.frameScale or 1) * lerp(1, THIRD_AIM_SIDE, self.third_aim)
-		+ lean_x * 1.5 + side * 0.02 * bob + 0.35 * self.reload_blend
-	self.arm = V(
-		self:clear_side(offset, pivot_cf),
-		-dip * 0.032 * bob - (model.landing or 0) * 0.8 + values.cam_height + THIRD_AIM_HEIGHT * self.third_aim,
-		0)
-	-- кронштейн камеры: ближе, если сзади стена
-	local origin = (pivot_cf * CFrame.new(self.arm)).Position
+		+ lean_x * 1.5 + self.bobX
+	local clear = self:clear_side(offset,pivot_cf)
+	local travel = pivot_cf.Position-(self.lastPivot or pivot_cf.Position)
+	local sideOrbit = (pivot_cf.RightVector-(self.lastRight or pivot_cf.RightVector))*offset
+	local sideAhead
+	if clear == offset and abs(offset)>.05 and self.fp<.99 then
+		sideAhead = anticipate(player.world,pivot_cf.Position,pivot_cf.RightVector*(offset+sign(offset)*.2),travel,sideOrbit,delta)
+	end
+	if self.blockedSide ~= sign(offset) then self.sideLimit = nil end
+	self.blockedSide = sign(offset)
+	local sideDistance
+	sideDistance,self.sideLimit,self.sideV = recover(self.sideLimit,self.sideV,abs(clear),abs(offset),delta,sideAhead)
+	self.arm = V(sign(offset)*sideDistance,
+		self.bobY - (model.landing or 0)*.62 + values.cam_height + THIRD_AIM_HEIGHT*self.third_aim,0)
+	local origin = pivot_cf:PointToWorldSpace(self.arm)
 	local length = values.cam_distance * lerp(1, THIRD_AIM_DISTANCE, self.third_aim)
-	local hit = player.world:raycast(origin, origin - pivot_cf.LookVector * length)
-	if hit then
-		length = max(hit.distance - 0.2, 0.3)
+	local hit = player.world:raycast(origin, origin - pivot_cf.LookVector * (length+.2))
+	local room = if hit then clamp(hit.distance-.2,0,length) else length
+	-- When just the shoulder catches a corner, trade a small lateral shift
+	-- for a much larger jump in camera distance. Test the new path first.
+	local rearAhead
+	if hit and self.prevCameraOffset and room+.10 < self.prevCameraOffset.Z and sideDistance>.02 then
+		for _,inset in {.08,.19,.32} do
+			local distance = max(sideDistance-inset,0)
+			local arm = V(sign(offset)*distance,self.arm.Y,0)
+			local start = pivot_cf:PointToWorldSpace(arm)
+			local probe = player.world:raycast(start,start-pivot_cf.LookVector*(length+.2))
+			local space = if probe then clamp(probe.distance-.2,0,length) else length
+			if space >= self.prevCameraOffset.Z-.08 then
+				-- Keep easing inward even while the shoulder has room to slide.
+				rearAhead = room
+				self.arm,origin,hit,room = arm,start,probe,space
+				self.sideLimit,self.sideV = distance,0
+				break
+			end
+			if distance==0 then break end
+		end
 	end
-	-- Clip the old sample too, so zoom can keep interpolating next to cover.
+	if not rearAhead and not hit and self.fp<.99 then
+		local orbit = ((self.lastLook or pivot_cf.LookVector)-pivot_cf.LookVector)*length
+		local advance = origin-(self.lastOrigin or origin)
+		rearAhead = anticipate(player.world,origin,-pivot_cf.LookVector*(length+.2),advance,orbit,delta)
+	end
+	self.lastPivot,self.lastOrigin = pivot_cf.Position,origin
+	self.lastRight,self.lastLook = pivot_cf.RightVector,pivot_cf.LookVector
+	self.arm_length,self.rearLimit,self.rearV = recover(self.rearLimit,self.rearV,room,length,delta,rearAhead)
+	-- Clamp both samples at an obstruction, including on high refresh displays.
 	local prev = self.prevCameraOffset
-	if prev and (hit or abs(self.arm.X-offset)>.0001) then
-		local x = if abs(self.arm.X-offset)>.0001 then clamp(prev.X,-abs(self.arm.X),abs(self.arm.X)) else prev.X
-		self.prevCameraOffset = V(x,prev.Y,if hit then min(prev.Z,length) else prev.Z)
+	if prev and (hit or clear ~= offset) then
+		local x = if clear ~= offset and prev.X*offset>0 then sign(offset)*min(abs(prev.X),abs(clear)) else prev.X
+		self.prevCameraOffset = V(x,prev.Y,if hit then min(prev.Z,room) else prev.Z)
 	end
-	self.arm_length = length
 	local power = SHAKE_POWER * values.shake * lerp(.58, .08, self.ads_k)
-	local s = self.shake * power
+	self.shakePhase = ((self.shakePhase or 0)+delta*32)%TAU
+	local swayRoll = sin(self.shakePhase)*min(self.shake,2)*.08
 	local impulse = if spec and spec.shot_shake then lerp(spec.shot_shake, spec.ads_shake, self.ads_k) else 1
-	self.cam_fov = self.fov + self.punch * .45 * power * impulse - 4 * self.reload_blend
+	self.punchFov = lerp(self.punchFov or 0,self.punch*.32*power*impulse - 4*self.reload_blend,follow)
+	self.cam_fov = self.fov + self.punchFov
 	local blend = self.reload_blend
 	local sway = sin(self.reload_t * TAU * 1.5) * blend
 	local kick = self.cam_kick * (.35 * (1 - self.fp))
-	-- от стрельбы только лёгкий крен: вверх и вбок камера не трясётся, прицел не прыгает
-	self.cam_rot = euler(
+	local rotation = euler(
 		rad(kick.X - 0.8 * blend + 0.2 * sway),
 		rad(kick.Y + 0.35 * sway),
-		rad((self.roll * .45 * impulse + randf_range(-.12, .12) * s) * power - lean * LEAN_ROLL + slide * SLIDE_ROLL * (1 - self.ads_k)
+		rad((self.roll * .35 * impulse + swayRoll) * power - lean * LEAN_ROLL + slide * SLIDE_ROLL * (1 - self.ads_k)
 			+ wall.side * wall.blend * WALL_ROLL
 			+ side * 0.3 * bob * (1 - self.fp) + kick.Z + 1.5 * blend + 0.5 * sway))
+	self.cam_rot = (self.cam_rot or CFrame.identity):Lerp(rotation,follow)
+	self.lastCameraOffset = self:camera_cframe(CFrame.identity).Position
 end
 
 -- Зелье щита

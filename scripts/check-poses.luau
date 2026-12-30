@@ -34,10 +34,22 @@ for _,side in {-1,1} do
 	weapon:shake_camera(1/60)
 	local blocked=weapon:camera_cframe()
 	assert(math.abs(blocked.X*side-.5)<.001 and math.abs(blocked.Z-.85)<.001)
+	local edge=weapon:render_camera(weapon:pivot(),0)
+	assert(math.abs(edge.X)<=.501 and edge.Z<=.851)
 	player.world=load("World").new()
+	for frame=1,36 do
+		weapon:shake_camera(1/60)
+		local clear=weapon:camera_cframe()
+		assert(clear.Z>=blocked.Z-.0001 and clear.Z-blocked.Z<.1)
+		assert(math.abs(clear.X-blocked.X)<.06)
+		blocked=clear
+	end
+	assert(math.abs(blocked.X*side-.774)<.001 and math.abs(blocked.Z-1.386)<.001)
 end
 spec.sight="scope"
 weapon:shake_camera(1/60)
+assert(weapon.fp>0 and weapon.fp<.2)
+for _=1,36 do weapon:shake_camera(1/60) end
 assert(weapon.fp==1 and weapon:camera_cframe().Z==0)
 spec.sight=nil
 values.aim_view=1
@@ -76,6 +88,47 @@ for _,fps in {30,60,120} do
 	end
 end
 print("Zoom interpolation, rapid reversals and mouse rotation passed")
+
+-- Verify fixed-tick interpolation outside ADS, including roll and FOV.
+weapon.ads_k,weapon.cameraAim,weapon.cameraSpeed=0,0,0
+weapon:shake_camera(1/60)
+player.sprinting,player.lean,player.lean_x=true,1,.45
+for _=1,15 do
+	local old,fov=weapon:camera_cframe(),weapon.cam_fov
+	-- Lean is read directly from the player, so save the last sampled offset.
+	local offset=weapon.lastCameraOffset
+	weapon:shake_camera(1/60)
+	for _,alpha in {0,.25,.5,.75,1} do
+		local pivot=weapon:pivot()*CF.Angles(.17,.61,0)
+		local cam,midFov=weapon:render_camera(pivot,alpha)
+		local localView=pivot:ToObjectSpace(cam)
+		assert((localView.Position-offset:Lerp(weapon.lastCameraOffset,alpha)).Magnitude<.0001)
+		assert(localView.UpVector:Dot(old.Rotation:Lerp(weapon.cam_rot,alpha).UpVector)>.99999)
+		assert(math.abs(midFov-(fov+(weapon.cam_fov-fov)*alpha))<.0001)
+	end
+end
+player.sprinting,player.lean,player.lean_x=false,0,0
+
+-- Strafe past a thin pillar behind the right shoulder.
+player.world:add(CF.new(1.7,.8,1.3),V.new(.4,3,.2))
+local shortest,largest,early=3,0,false
+for frame=0,60 do
+	local x=frame*.1
+	player.body.pos=V.new(x,0,0)
+	local last=weapon.arm_length
+	weapon:shake_camera(1/60)
+	if x<.59 and weapon.arm_length<2.08 then early=true end
+	local origin=weapon:pivot():PointToWorldSpace(weapon.arm)
+	assert(not player.world:raycast(origin,weapon:camera_cframe().Position),"camera behind pillar")
+	if origin.X>=1.501 and origin.X<=1.899 then assert(weapon.arm_length<=1.001) end
+	shortest=math.min(shortest,weapon.arm_length)
+	largest=math.max(largest,math.abs(last-weapon.arm_length))
+end
+assert(early and shortest<=1.001 and largest<.5 and math.abs(weapon.arm_length-2.1)<.001)
+player.body.pos=V.new(40,0,0)
+weapon:shake_camera(1/60)
+assert(weapon.prevCameraOffset==nil)
+print("Camera tick interpolation, corner approach and teleport reset passed")
 for _,fps in {30,60,120} do
 	model:acrobat("flip")
 	local last=CF.identity
