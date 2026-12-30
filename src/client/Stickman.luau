@@ -217,6 +217,12 @@ function Stickman:wear(look)
 		end
 	end
 	local skin = look.skin or Stickman.SKIN
+	self.handColor = look.gloves or skin
+	if self.lobbyHands then
+		for _, hand in self.lobbyHands.children do
+			hand.color = self.handColor
+		end
+	end
 	for _, node in self.mats.mouth or {} do
 		node.color = if look.face.solid then skin else C(skin.R * 0.55, skin.G * 0.55, skin.B * 0.55)
 	end
@@ -826,6 +832,24 @@ function Stickman:reach_arm(i: number, hand: Vector3, bend: Vector3?, weight: nu
 		for _,band in limb.children do
 			if band.bandRatio then band.size = V(band.size.X,band.size.Y,limb.size.Z*band.bandRatio) end
 		end
+	end
+end
+
+-- В меню ладони лежат по бокам ремня. Локти направлены наружу и чуть назад.
+-- Кисти оружия принадлежат самому стволу, поэтому здесь нужна отдельная пара.
+function Stickman:hands_on_hips()
+	if not self.lobbyHands then
+		self.lobbyHands = Node.new(self.upper)
+		for _, side in { -1, 1 } do
+			local hand = Node.box(self.lobbyHands, V(.105,.142,.105), Vector3.zero,
+				self.handColor or Stickman.SKIN, "hand")
+			hand.cf = CFrame.new(.228*side,.066,-.104) * rotZ(-side*.65) * rotX(.62)
+		end
+	end
+	self.lobbyHands.visible = true
+	for i, hand in self.lobbyHands.children do
+		local side = if i == 1 then -1 else 1
+		self:reach_arm(i, hand.cf.Position, V(side,-.18,.32), 1)
 	end
 end
 

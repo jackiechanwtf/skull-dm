@@ -323,7 +323,7 @@ function Menu:picked_mods(): { [string]: string }
 	return equipped
 end
 
--- примерка в хабе: ствол в руках с выбранным обвесом, ещё не купленным
+-- Примерка в хабе с выбранным обвесом до покупки.
 function Menu:show_mods()
 	if self.state ~= "main" then
 		return
@@ -335,9 +335,9 @@ function Menu:show_mods()
 	Skins.apply(self.ctx.player.model, weapon)
 end
 
--- в оружейной персонажа в кадре нет
+-- В оружейной и при осмотре раскраски показываем отдельно только оружие.
 function Menu:hides_player(): boolean
-	return self.armory.shown
+	return self.armory.shown or (self.state == "main" and self.page == "shop" and self.closet == "weapon")
 end
 
 -- Открыть ствол в мастерской: камера подлетает к нему

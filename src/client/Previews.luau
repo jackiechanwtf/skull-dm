@@ -7,7 +7,6 @@ local Wardrobe = require(script.Parent.Wardrobe)
 local Skins = require(script.Parent.Skins)
 local Armory = require(script.Parent.Armory)
 local Guns = require(script.Parent.Guns)
-local Stance = require(script.Parent.Stance)
 
 local V = Vector3.new
 local C = Color3.new
@@ -39,7 +38,7 @@ local function mark(set, node)
 	end
 end
 
--- На карточках отдельных вещей оружие не должно перекрывать одежду.
+-- Для карточек отдельных вещей руки опущены, чтобы не закрывать одежду.
 local function mannequin(outfit, detail: boolean?)
 	local model = Stickman.new()
 	local look = Wardrobe.compose(outfit)
@@ -55,9 +54,7 @@ local function mannequin(outfit, detail: boolean?)
 			hands[i] = Node.box(model.upper, V(0.095, 0.135, 0.09), at + V(0, 0.006, 0), skin, "cloth")
 		end
 	else
-		local gun = Guns.rifle(model.upper, skin)
-		local left,right = Stance.lobbyShoulder(model,gun,"rifle",gun.left_rest,gun.right_rest)
-		model:hold(gun.node,left,right)
+		model:hands_on_hips()
 	end
 	model:animate(0, Vector3.zero, 0) -- накладки на руках тянутся за руками
 	model:animate_fx(1.3)

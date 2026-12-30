@@ -303,47 +303,6 @@ local BOW_RUN = { V(-0.3, -0.6, 0.8), V(0.2, -0.25, 1) }
 local longGun = { rifle=true, ak=true, burst=true, smg=true, vector=true, shotgun=true,
 	doublebarrel=true, autoshotgun=true, sniper=true, lmg=true, railgun=true, crossbow=true, launcher=true }
 Stance.longGun = longGun
--- Stock in the right hand, muzzle behind the opposite shoulder.
--- Keep the free hand in torso space so it never follows the barrel.
-local lobbyArms = { V(-.28,-.35,1), V(.55,-1,.18) }
-function Stance.lobbyShoulder(model, parts, kind, left, right)
-	local t = model.idle_time
-	local settle = sin(pi*clamp((t%13-10.3)/1.8,0,1))^2
-	local raise = .017*settle + .006*sin(t*1.35)
-	local hip = CFrame.new(-.327,-.119+.007*sin(t*1.35),-.037+.023*sin(t*.9)) * rotZ(-.12)
-	local chest = model.chest.cf
-	if parts.guns then
-		local inv = parts.node.cf:Inverse()
-		local up = chest * CFrame.new(.376,.485+raise,-.237) * Mathx.euler(1.31,-.18,-.15)
-		local down = hip * Mathx.euler(-1.28,.08,0)
-		parts.guns[1].cf = inv*up
-		parts.guns[2].cf = inv*down
-		left = parts.guns[2].cf * parts.grip
-		right = parts.guns[1].cf * parts.grip
-	else
-		local pose
-		if Guns.PISTOL[kind] then
-			pose = CFrame.new(.38,.48+raise,-.24)*Mathx.euler(1.34+.05*sin(t),-.18,-.12)
-		elseif kind=="bow" then
-			pose = CFrame.new(.414,.26+raise,-.09)*Mathx.euler(.39,0,-.17)
-			right = parts.left_rest
-		elseif kind=="katana" then
-			pose = CFrame.new(.343,.47+raise,-.188)*Mathx.euler(.44,-pi+.38,0)
-		else
-			local heavy = kind=="minigun" or kind=="launcher" or kind=="rpg" or kind=="flamethrower"
-			pose = CFrame.new(.145,.59+raise,if heavy then .23 else .165)
-				* Mathx.euler(.255+.025*settle+.012*sin(t*.86),pi*.5+.32,-.5)
-			right = V(.035,.012,.22)
-			parts.right_hand.cf = CFrame.new(right)
-		end
-		parts.node.cf = chest*pose
-		parts.left_hand.cf = parts.node.cf:ToObjectSpace(hip)
-		left = parts.left_hand.cf.Position
-	end
-	model.poles = lobbyArms
-	return left,right
-end
-
 local RUN_ARMS = { V(-.57,-.78,.24), V(.77,-.65,.36) }
 local AIM_ARMS = { V(-.39,-.96,.14), V(.71,-.78,.23) }
 

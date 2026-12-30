@@ -125,22 +125,33 @@ for _,sprinting in {true,false} do
 end
 print("Rifle sprint and shoulder grip passed")
 
--- The menu pose must keep both wrists attached throughout the idle cycle.
+-- Lobby hands are independent of weapon geometry and disappear on deployment.
+local actor = load("Stickman").new()
+local lobby = setmetatable({
+	player={model=actor}, specs={}, fp=0, launcher={}, hookHand={}, wall_hand={},
+}, Weapon)
+local pair
 for _,kind in load("Arsenal").ORDER do
-	local actor = load("Stickman").new()
 	local parts = Guns[kind](actor.upper,roblox.Color3.new(1,1,1))
+	lobby.item = {kind=kind,parts=parts}
+	lobby.lobby = "rest"
 	actor.lobbyRest = 1
 	for _,t in {0,3,8,11,12.99} do
 		actor.idle_time = t
 		actor:animate(1/60,V.zero,0)
-		local left,right = Stance.lobbyShoulder(actor,parts,kind,parts.left_rest,parts.right_rest)
-		actor:hold(parts.node,left,right)
-		local free,grip = parts.node.cf*left,parts.node.cf*right
-		assert(free.X < -.25 and free.Y < 0 and grip.X > .24 and grip.Y > .2,kind)
-		if Stance.longGun[kind] then
-			local barrel = parts.node.cf.LookVector
-			assert(barrel.X < -.8 and barrel.Y > .15 and barrel.Z > 0,kind)
+		lobby:view_model(CF.identity,CF.identity)
+		assert(not parts.node.visible and actor.lobbyHands.visible,kind)
+		pair = pair or actor.lobbyHands
+		assert(pair == actor.lobbyHands and #pair.children == 2)
+		for i,hand in pair.children do
+			local side = if i==1 then -1 else 1
+			assert(math.abs(hand.cf.Y-.055)<.03 and hand.cf.X*side>.19,kind)
+			assert(actor.arms[i][1].cf.X*side > .31,kind)
 		end
 	end
+	lobby.lobby = ""
+	lobby:view_model(CF.identity,CF.identity)
+	assert(parts.node.visible and not pair.visible,kind)
+	parts.node:remove()
 end
-print("Menu shoulder pose passed for all weapons")
+print("Unarmed lobby pose and weapon restoration passed")

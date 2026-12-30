@@ -462,6 +462,18 @@ function Weapon:view_model(view: CFrame, root: CFrame)
 	local spec = self.specs[item.kind]
 	local k = if self.lobby == "" and not player.dead and spec then self.fp else 0
 	model:first_person(k > 0.5, item.kind == "bow" and not self.launcher.visible)
+	if self.lobby ~= "" then
+		self.placed = false
+		item.parts.node.visible = false
+		self.wall_hand.visible, self.launcher.visible, self.hookHand.visible = false, false, false
+		if model.dartGun then model.dartGun.visible = false end
+		model:hands_on_hips()
+		return
+	end
+	if model.lobbyHands and model.lobbyHands.visible then
+		model.lobbyHands.visible = false
+		item.parts.node.visible = not self.launcher.visible and not player.dead
+	end
 	if self.launcher.visible then
 		self.placed = false
 		if k > 0 then
@@ -758,6 +770,10 @@ function Weapon:step(delta: number)
 	local drawn = if engaged then 1 else 0
 	self.draw_k = lerp(self.draw_k, drawn, 1 - math.exp(-(if engaged then 26 else 7) * delta))
 	local utility = player.utility
+	if self.lobby ~= "" then
+		self.aim_info = nil
+		return
+	end
 	local grapple = not player.dead and (utility:holding() or (utility:targeting() and not utility:blinkReady()))
 	if self.launcher.visible and not grapple then self.wall_hand.visible = false end
 	self.launcher.visible, self.hookHand.visible = grapple, grapple
@@ -1472,7 +1488,7 @@ function Weapon:pose_gun(engaged: boolean)
 	if not pistol and not player.sprinting and not Stance.has(kind) then
 		Guns.climb(item.parts, feel.up * self.gun_kick + 0.6 * self.sg_kick)
 	end
-	if kind ~= "katana" and kind ~= "bow" and not item.parts.guns and model.lobbyRest ~= 1 then
+	if kind ~= "katana" and kind ~= "bow" and not item.parts.guns then
 		local seat = if Stance.longGun[kind] then self.third_aim * (1-self.reload_blend) else 0
 		Guns.keep_out(item.parts, model, seat)
 	end
@@ -1491,10 +1507,6 @@ function Weapon:pose_gun(engaged: boolean)
 		self:pose_kar()
 	else
 		self:pose_rifle()
-	end
-	if self.lobby ~= "" then
-		self.left_pos,self.right_pos = Stance.lobbyShoulder(model,item.parts,kind,self.left_pos,self.right_pos)
-		self.third_cf = item.parts.node.cf
 	end
 	Stance.glow(item.parts, self:stance())
 	self:pose_arms()
@@ -1544,15 +1556,6 @@ function Weapon:pose_arms()
 	self.wall_hand.visible = on_wall
 	local utility = self.player.utility
 	model.rope_hand = nil
-	if self.lobby ~= "" then
-		parts.left_hand.visible = true
-		self.wall_hand.visible = false
-		if akimbo then
-			parts.guns[1].visible,parts.guns[2].visible = true,true
-		end
-		model:hold(gun,self.left_pos,self.right_pos)
-		return
-	end
 	if akimbo then
 		-- занятая рука отпускает свой ствол
 		local busy = utility.dartTime ~= nil or utility:blinkReady() or (utility.thrown or 0)>0 or utility.inject ~= nil or (not on_wall and utility:holding() and self.reload_left <= 0)
