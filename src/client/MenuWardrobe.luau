@@ -216,7 +216,7 @@ return function(Menu, kit)
 			end
 		end
 		if self.state == "main" then
-			weapon.lobby = if name == "weapon" then "show" elseif name == "outfit" then "low" else "rest"
+			weapon.lobby = "rest"
 		end
 		self:face_closet()
 		self:preview_skin()

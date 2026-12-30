@@ -200,7 +200,7 @@ function Weapon.new(player, bots, skin: Color3)
 		left_pos = Guns.LEFT_HAND, right_pos = Guns.RIGHT_HAND, drink_left = 0, drink_gulps = 0,
 		potion_timer = 0, full_hint = 0, side_now = Config.values.cam_side * Config.values.cam_shoulder,
 		shoulder_was = false, settle_after = 0, reload_left = 0, shots = 0, rest = 10,
-		lobby = "", lobby_blend = 0, lobby_shape = Vector2.new(0.21, 0.32), draw_k = 0,
+		lobby = "", lobby_blend = 0, draw_k = 0,
 		pending = Vector2.zero, recover = 0, slide_kick = 0,
 		fov = FOV_NORMAL, shake = 0, punch = 0, roll = 0, gun_kick = 0, sg_kick = 0, flash = 0,
 		hit_time = 0, hit_kill = false, hit_head = false, hit_shield = false, walk = 0,
@@ -516,6 +516,7 @@ end
 -- Новый матч: всё как при входе в игру
 function Weapon:reset()
 	self:stop_actions()
+	self.player.model.lobbyRest = 0
 	self.spin, self.dash_left = 0, 0
 	self.drum, self.drum_goal = 0, 0
 	self:refill()
@@ -749,12 +750,7 @@ function Weapon:step(delta: number)
 	end
 	self.full_hint -= delta
 	self.lobby_blend = move_toward(self.lobby_blend, if self.lobby ~= "" then 1 else 0, delta * 3)
-	if self.lobby ~= "" then
-		-- "low": в гардеробе ствол опущен к поясу, чтобы не закрывать то, что примеряют
-		local want = if self.lobby == "show" then Vector2.new(0.33, 0.06)
-			elseif self.lobby == "low" then Vector2.new(0.0, -0.3) else Vector2.new(0.21, 0.32)
-		self.lobby_shape = self.lobby_shape:Lerp(want, 1 - math.exp(-8 * delta))
-	end
+	model.lobbyRest = if self.lobby ~= "" then 1 else 0
 	local engaged = self.lobby == "" and (firing or self.aiming or player.lean ~= 0 or player.sliding or player.crouching or wall.riding or self.rest < 1.2)
 	self.engaged = engaged
 	player.model.compact = self.lobby == ""
@@ -1453,16 +1449,6 @@ function Weapon:pose_gun(engaged: boolean)
 		position = position:Lerp(held, self.reload_blend)
 	end
 	position += V(0, self.mag_bump * 0.05, 0)
-	-- в меню оружие держат поперёк груди: видно бок и раскраску
-	if self.lobby_blend > 0 then
-		local cycle=os.clock()%11
-  local inspect=if self.lobby=="rest" then math.sin(math.pi*math.clamp((cycle-4)/3.6,0,1))^2 else 0
-  local sway=math.sin(os.clock()*.87)
-  local across=euler(self.lobby_shape.Y+.27*inspect,1.35+.19*sway-.5*inspect,inspect*.58*math.sin(cycle*2.7))
-		basis = basis:Lerp(model.tilt:Inverse() * across, self.lobby_blend)
-		local breathe = sin(model.breath - 0.7) * 0.014
-		position = position:Lerp(V(.06+.048*sway,self.lobby_shape.X+breathe+.14*inspect,-.3-.095*inspect), self.lobby_blend)
-	end
 	local wall = player.wall
 	if wall.side > 0 then
 		position = V(lerp(position.X, -position.X, wall.blend), position.Y, position.Z)
@@ -1486,7 +1472,7 @@ function Weapon:pose_gun(engaged: boolean)
 	if not pistol and not player.sprinting and not Stance.has(kind) then
 		Guns.climb(item.parts, feel.up * self.gun_kick + 0.6 * self.sg_kick)
 	end
-	if kind ~= "katana" and kind ~= "bow" and not item.parts.guns then
+	if kind ~= "katana" and kind ~= "bow" and not item.parts.guns and model.lobbyRest ~= 1 then
 		local seat = if Stance.longGun[kind] then self.third_aim * (1-self.reload_blend) else 0
 		Guns.keep_out(item.parts, model, seat)
 	end
@@ -1505,6 +1491,10 @@ function Weapon:pose_gun(engaged: boolean)
 		self:pose_kar()
 	else
 		self:pose_rifle()
+	end
+	if self.lobby ~= "" then
+		self.left_pos,self.right_pos = Stance.lobbyShoulder(model,item.parts,kind,self.left_pos,self.right_pos)
+		self.third_cf = item.parts.node.cf
 	end
 	Stance.glow(item.parts, self:stance())
 	self:pose_arms()
@@ -1554,6 +1544,15 @@ function Weapon:pose_arms()
 	self.wall_hand.visible = on_wall
 	local utility = self.player.utility
 	model.rope_hand = nil
+	if self.lobby ~= "" then
+		parts.left_hand.visible = true
+		self.wall_hand.visible = false
+		if akimbo then
+			parts.guns[1].visible,parts.guns[2].visible = true,true
+		end
+		model:hold(gun,self.left_pos,self.right_pos)
+		return
+	end
 	if akimbo then
 		-- занятая рука отпускает свой ствол
 		local busy = utility.dartTime ~= nil or utility:blinkReady() or (utility.thrown or 0)>0 or utility.inject ~= nil or (not on_wall and utility:holding() and self.reload_left <= 0)

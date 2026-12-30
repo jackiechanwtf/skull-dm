@@ -582,6 +582,7 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	local inhale = sin(self.breath) * (1 + self.exertion * 0.8)
 	local shift = (sin(self.idle_time * 0.85) * 0.65 + sin(self.idle_time * 0.31) * 0.35) * calm
 
+	local lobby = self.lobbyRest or 0
 	local hip_y = GROUND + LEG - 0.04 + min(amount, 1) * (0.015 - BOUNCE * compression)
 	hip_y = lerp(hip_y, GROUND + LEG - 0.075, ar) - ld * (1 - ar) + inhale * 0.006
 	local bend = smoothstep(0, 1, cr) * (1 - sl)
@@ -589,7 +590,8 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	hip_y = lerp(hip_y, GROUND + 0.84 + 0.06 * over, climb)
 	hip_y = lerp(hip_y, GROUND + LEG - 0.14, wl)
 	sway += ws * 0.05 * wl
-	sway += shift * 0.055
+	sway += shift * lerp(.055,.032,lobby)
+	hip_y = lerp(hip_y, .173 + inhale*.002, lobby)
 
 	local tilt_axis = UP:Cross(-dir)
 	tilt_axis = if tilt_axis.Magnitude > 1e-6 then tilt_axis.Unit else RIGHT
@@ -604,6 +606,7 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	-- корпус вперёд: немного стоя и заметно на бегу, в какую сторону ни идти
 	local ready = lerp(READY_LEAN, RUN_READY_LEAN, min(amount, 1)) * (1 - sl) * (1 - bend) * (1 - wl)
 	ready *= 1 - 0.7 * run
+	ready *= 1-lobby
 	self.tilt = rotX(-.68 * foldBody - CROUCH_LEAN * bend - ready - 0.16 * gather - ld * 0.55 - climb * (0.47 - 0.2 * over)) * axis(tilt_axis, SLIDE_TILT * sl - lean_angle)
 	upper_pos += V(0, -0.022 * max(jolt, 0), 0.05 * jolt * (1 - sl))
 	self.upper.cf = CFrame.new(upper_pos) * self.tilt * rotY((self.torso_turn + self.aim_turn) * (1 - run) + shift * 0.06)
@@ -619,12 +622,22 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 	self.head.cf = CFrame.new(0, 0.525, 0)
 		* rotX(-.55 * flip + climb * 0.32 + CROUCH_LEAN * 0.9 * bend + ready * 0.85 + self.aim_pitch * HEAD_PITCH) * rotY(self.look - self.torso_turn * 0.8)
 		* axis(tilt_axis, lean_angle * 0.8 - SLIDE_TILT * sl * 0.7) * rotX(-inhale * 0.035 * calm + 0.09 * jolt)
+	if lobby > 0 then
+		local t = self.idle_time % 13
+		local left = smoothstep(1.7,2.52,t) * (1-smoothstep(3.55,4.35,t))
+		local right = smoothstep(6.6,7.36,t) * (1-smoothstep(8.65,9.52,t))
+		local nod = smoothstep(10.3,10.96,t) * (1-smoothstep(11.22,12.05,t))
+		local glance = .56*left - .64*right
+		local head = CFrame.new(0,.525,-.018) * rotY(glance+.028*sin(self.idle_time*.84))
+			* rotX(.035+.055*left-.072*right-.16*nod-.022*inhale) * rotZ(.045*right-.027*left)
+		self.head.cf = self.head.cf:Lerp(head,lobby)
+	end
 	self.chest.scale = WIDE * V(1 + 0.028 * inhale, 1 + 0.016 * inhale, 1 + 0.07 * inhale)
 	-- на бегу плечи смотрят прямо вперёд и лишь чуть играют в такт шагам
 	local twist = sin(self.phase + .35) * lerp(TWIST, .15, run) * min(1, amount) - climb * 0.18
 	-- бежишь с пистолетом в одной руке: плечи прямо, без винтовочного разворота
 	self.chest_turn = lerp(self.chest_turn, self.chest_goal, 1 - math.exp(-12 * delta))
-	local turn = self.chest_turn * (1 - run) * (1 - self.carry)
+	local turn = self.chest_turn * (1 - run) * (1 - self.carry) * (1-lobby)
 	self.chest.cf = CFrame.new(0, inhale * 0.011, 0) * rotY(turn + twist)
 	self.waist.cf = rotY(turn * 0.5 - twist * 0.65)
 
@@ -667,6 +680,7 @@ function Stickman:animate(delta: number, local_velocity: Vector3, lean_x: number
 		local rise = pivot * s + 0.1 * (c - 1)
 		lift = max(rise, lift + rise * contact) + 0.045 * recovery * (1 - drive) * forward * strength
 		local foot = V(x, GROUND + lift, z)
+		if lobby > 0 then foot = foot:Lerp(V(side*.184,GROUND,side*.048),lobby) end
 		if ar > 0 then
 			local leading = side == (self.lead or -1)
 			local fold = (1 - self.fall) * (0.46 + 0.54 * self.rise)

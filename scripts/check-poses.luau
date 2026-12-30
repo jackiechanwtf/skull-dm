@@ -124,3 +124,23 @@ for _,sprinting in {true,false} do
 	end
 end
 print("Rifle sprint and shoulder grip passed")
+
+-- The menu pose must keep both wrists attached throughout the idle cycle.
+for _,kind in load("Arsenal").ORDER do
+	local actor = load("Stickman").new()
+	local parts = Guns[kind](actor.upper,roblox.Color3.new(1,1,1))
+	actor.lobbyRest = 1
+	for _,t in {0,3,8,11,12.99} do
+		actor.idle_time = t
+		actor:animate(1/60,V.zero,0)
+		local left,right = Stance.lobbyShoulder(actor,parts,kind,parts.left_rest,parts.right_rest)
+		actor:hold(parts.node,left,right)
+		local free,grip = parts.node.cf*left,parts.node.cf*right
+		assert(free.X < -.25 and free.Y < 0 and grip.X > .24 and grip.Y > .2,kind)
+		if Stance.longGun[kind] then
+			local barrel = parts.node.cf.LookVector
+			assert(barrel.X < -.8 and barrel.Y > .15 and barrel.Z > 0,kind)
+		end
+	end
+end
+print("Menu shoulder pose passed for all weapons")

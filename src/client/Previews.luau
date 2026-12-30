@@ -7,6 +7,7 @@ local Wardrobe = require(script.Parent.Wardrobe)
 local Skins = require(script.Parent.Skins)
 local Armory = require(script.Parent.Armory)
 local Guns = require(script.Parent.Guns)
+local Stance = require(script.Parent.Stance)
 
 local V = Vector3.new
 local C = Color3.new
@@ -38,18 +39,25 @@ local function mark(set, node)
 	end
 end
 
--- Персонаж по стойке смирно, в одном наряде
-local function mannequin(outfit)
+-- На карточках отдельных вещей оружие не должно перекрывать одежду.
+local function mannequin(outfit, detail: boolean?)
 	local model = Stickman.new()
 	local look = Wardrobe.compose(outfit)
 	model:wear(look)
 	local skin = look.gloves or look.skin or Stickman.SKIN
 	local hands = {}
+	model.lobbyRest = 1
 	model:animate(0, Vector3.zero, 0)
-	for i, side in { -1, 1 } do
-		local at = V(0.31 * side, -0.09, -0.02)
-		model:reach_arm(i, at)
-		hands[i] = Node.box(model.upper, V(0.095, 0.135, 0.09), at + V(0, 0.006, 0), skin, "cloth")
+	if detail then
+		for i, side in { -1, 1 } do
+			local at = V(0.31 * side, -0.09, -0.02)
+			model:reach_arm(i, at)
+			hands[i] = Node.box(model.upper, V(0.095, 0.135, 0.09), at + V(0, 0.006, 0), skin, "cloth")
+		end
+	else
+		local gun = Guns.rifle(model.upper, skin)
+		local left,right = Stance.lobbyShoulder(model,gun,"rifle",gun.left_rest,gun.right_rest)
+		model:hold(gun.node,left,right)
 	end
 	model:animate(0, Vector3.zero, 0) -- накладки на руках тянутся за руками
 	model:animate_fx(1.3)
@@ -321,7 +329,7 @@ function Previews:item(parent, slot: string, id: string, x, y, w, h, color: Colo
 	return self:place(parent, `{slot}/{id}`, x, y, w, h, color, function(aspect)
 		local outfit = table.clone(BASE)
 		outfit[slot] = id
-		local model, hands = mannequin(outfit)
+		local model, hands = mannequin(outfit,true)
 		return viewport(collect(model.root, regions(model, hands)[slot]), aspect, ANGLE[slot])
 	end)
 end
@@ -331,7 +339,7 @@ function Previews:unusual(parent, hat: string, effect: string, x, y, w, h, color
 	return self:place(parent, `unusual/{hat}/{effect}`, x, y, w, h, color, function(aspect)
 		local outfit = table.clone(BASE)
 		outfit.head, outfit.effect = hat, effect
-		local model, hands = mannequin(outfit)
+		local model, hands = mannequin(outfit,true)
 		return viewport(collect(model.root, regions(model, hands).effect), aspect, ANGLE.effect)
 	end)
 end
