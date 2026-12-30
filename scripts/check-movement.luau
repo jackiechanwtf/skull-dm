@@ -54,3 +54,101 @@ assert(not slide(V.zero))
 local riding,vel=slide(V.new(-1,0,-1).Unit)
 assert(not riding and vel.X< -2)
 print("Wall steering, grab threshold and roof clearance passed")
+
+local input,mathx = load("Input"),load("Mathx")
+load("Perks").POTION_SLOW = 0
+local key = "sprint"
+input.held = function(name) return name == key end
+local function jumper()
+	local p = fixture()
+	p.body.vel = forward*9.4
+	p.jumps_used = 0
+	p.utility.poisoned = function() return false end
+	p.utility.speed_mult = function() return 1 end
+	p.jump_audio = {play=function() end}
+	p.wall.air_jumped = function() end
+	p.model = load("Stickman").new()
+	return p
+end
+for _,direction in {forward,V.zero,V.new(1,0,0)} do
+	local p = jumper()
+	p:jump(forward)
+	assert(math.abs(p.air_speed-9.4)<.001 and p.body.vel.Y==7)
+	for i=1,3 do
+		p.body.vel = mathx.flat(p.body.vel)
+		p:jump(direction)
+		local limit = 9.4*.85^i
+		assert(mathx.flat(p.body.vel).Magnitude<=limit+.001 and p.air_speed<=limit+.001)
+		assert(p.body.vel.Y==6.5)
+	end
+end
+local hop = jumper()
+hop:jump(forward)
+hop.jumps_used = 0
+hop:jump(forward)
+assert(math.abs(hop.air_speed-9.4*.85)<.001 and hop.body.vel.Y==7)
+
+for _,fps in {30,60,120} do
+	local p = fixture()
+	p.lean,p.lean_x,p.crouch_blend = 0,0,0
+	key = "lean_left"
+	for _=1,fps/2 do p:update_lean(1/fps) end
+	assert(p.lean == -1)
+	key = "lean_right"
+	for _=1,fps/2 do
+		local last = p.lean
+		p:update_lean(1/fps)
+		assert(p.lean>=last and p.lean<=1 and (p.lean-last)*fps<20)
+	end
+	assert(p.lean==1)
+	key = ""
+	for _=1,fps/2 do p:update_lean(1/fps) end
+	assert(p.lean==0 and p.lean_x==0)
+end
+print("Jump momentum, rapid hops and lean reversals passed")
+
+-- Rotate the camera through a full turn while holding the same movement input.
+local function ride(side, speed)
+	local p = jumper()
+	p.pitch,p.jumpLimit = 0,3
+	p.body.vel,p.body.real = forward*speed,forward*speed
+	p.world:add(CF.new(side,1,0),V.new(1,8,120))
+	local sound = {play=function() end,stop=function() end}
+	local wall = setmetatable({player=p,scrape=sound,kick=sound,coyote=0},Wall)
+	p.wall = wall
+	wall:try_grab(forward)
+	assert(wall.riding and not p.jumpLimit)
+	return p,wall
+end
+key = "forward"
+for _,side in {-1,1} do
+	for _,speed in {9,12.5,17} do
+		for _,yaw in {0, math.pi/2, -math.pi/2, math.pi} do
+			local p,wall = ride(side,speed)
+			for i=1,36 do
+				p.yaw = i*math.pi/18
+				wall:update(1/60,mathx.rotY(p.yaw).LookVector)
+				assert(wall.riding and wall.tangent:Dot(forward)>.99)
+				wall:move(1/60)
+				p.body.real = p.body.vel
+				p.body.pos += p.body.vel/60
+			end
+			p.yaw = yaw
+			local before = mathx.flat(p.body.vel).Magnitude
+			wall:jump()
+			local out = mathx.flat(p.body.vel)
+			assert(out.Magnitude>=before-.001 and out:Dot(wall.normal)>0)
+			assert(math.abs(p.jumpLimit-out.Magnitude)<.001)
+			p:jump(out.Unit)
+			assert(math.abs(mathx.flat(p.body.vel).Magnitude-out.Magnitude*.85)<.002)
+		end
+	end
+	local p,wall = ride(side,14)
+	wall:move(1/60)
+	wall:release()
+	wall.coyote = 0
+	local speed = mathx.flat(p.body.vel).Magnitude
+	p:jump(forward)
+	assert(mathx.flat(p.body.vel).Magnitude>=speed-.001)
+end
+print("Wall ride free look, kick momentum and delayed jump passed")

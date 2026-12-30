@@ -28,6 +28,48 @@ for i=19,#skins.CHARACTERS do
 end
 assert(#skins.earned(50) == #skins.earned(29)+3)
 print("Cases, outfits, effects and acrobatics passed")
+-- A single unlocked piece must work on the default agent, including bare-face previews.
+local wardrobe = load("Wardrobe")
+for _,set in load("Sweat") do
+	local index = assert(skins.source("head",set.id))
+	local owned = {[skins.key("character",index)]=true}
+	for slot in set.parts do
+		local wear = skins.valid_wear(owned,1,{[slot]=set.id})
+		assert(wear[slot]==set.id, set.id.."/"..slot)
+		model:wear(skins.look(1,wear))
+	end
+	if set.level then
+		model:wear(skins.look(index))
+		assert(#model.extras==0 and not model.pack, set.id)
+		continue
+	end
+	model:wear(skins.look(index))
+	for frame=1,36 do
+		model:animate(1/60,V.new(0,0,-9),0,0,1)
+		model:reach_arm(2,V.new(.28,.2,-.25-.18*math.sin(frame/6)))
+		local guards=0
+		for _,node in model.extras do
+			if node.jointOffset then
+				local joint=V.new(0,0,node.parent.size.Z/2-.02)
+				assert((node.cf.Position-joint-node.jointOffset).Magnitude<.001,set.id)
+				guards+=1
+			end
+		end
+		assert(guards>=5,set.id)
+	end
+	for _,face in wardrobe.ITEMS.face do
+		model:wear(wardrobe.compose({head=set.id,face=face.id}))
+		local shell,pack = false,false
+		for _,node in model.extras do
+			if node.from=="head" and node.cf.Y<.18 and node.size.Y>.05 and node.cf.Z>-.1 then shell=true end
+			if node.from=="back" then pack=true end
+		end
+		assert(shell and not pack, set.id.."/"..face.id)
+	end
+	model:wear(wardrobe.compose({back=set.id}))
+	assert(model.pack and #model.pack.children>0,set.id)
+end
+print("Independent Sweat pieces and mixed headgear passed")
 local dart = load("Dart")
 assert(math.abs(dart.speed-129.6)<.001)
 local world = load("World").new()

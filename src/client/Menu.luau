@@ -39,7 +39,7 @@ local INTRO_TIME = 0.6
 local VIEWS = {
 	main = { V(-0.3, 0.34, 4.45), V(({-0.57,0,-0.36})[Theme.Edition], -0.02, 0), 40 },
 	character = { V(-0.4, 0.28, 4.1), V(-0.72, 0.13, 0), 40 },
-	weapon = { V(-0.1, 0.55, 2.5), V(-0.34, 0.2, 0), 38 },
+	weapon = { V(-0.1, 0.55, 2.5), V(-0.34, 0.52, 0), 38 },
 }
 -- на этих страницах хаба камера уходит в оружейную комнату
 local IN_ARMORY = { gunsmith = true }
@@ -323,21 +323,21 @@ function Menu:picked_mods(): { [string]: string }
 	return equipped
 end
 
--- примерка в хабе: ствол в руках с выбранным обвесом, ещё не купленным
+-- Примерка в хабе с выбранным обвесом до покупки.
 function Menu:show_mods()
 	if self.state ~= "main" then
 		return
 	end
 	local weapon = self.ctx.weapon
-	weapon.lobby = "show"
+	weapon.lobby = "rest"
 	weapon:set_mods(self.mod_gun, self:picked_mods())
 	weapon:preview(self.mod_gun)
 	Skins.apply(self.ctx.player.model, weapon)
 end
 
--- в оружейной персонажа в кадре нет
+-- В оружейной и при осмотре раскраски показываем отдельно только оружие.
 function Menu:hides_player(): boolean
-	return self.armory.shown
+	return self.armory.shown or (self.state == "main" and self.page == "shop" and self.closet == "weapon")
 end
 
 -- Открыть ствол в мастерской: камера подлетает к нему
@@ -435,6 +435,7 @@ function Menu:open_main()
 	self.ctx.hud:set_visible(false)
 	self.ctx.weapon.lobby = "rest"
 	self.ctx.weapon.lobby_blend = 1
+	self.ctx.player.model.lobbyRest = 1
 	self.cam, self.fov = self:view_target("main")
 	self:show("main")
 end
@@ -546,7 +547,7 @@ function Menu:open_page(name: string, keep: boolean?)
 		self.case = { state = "idle" }
 		if self.state == "main" then
 			self.ctx.weapon:equip(1)
-			self.ctx.weapon.lobby = "low"
+			self.ctx.weapon.lobby = "rest"
 		end
 		self:face_closet()
 		self:preview_skin()

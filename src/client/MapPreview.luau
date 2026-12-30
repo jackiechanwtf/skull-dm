@@ -13,7 +13,7 @@ local shots = {
 return function(parent,world,index,name)
 	local shot = shots[name]
 	local room = world.rooms[index]
-	local root = if index==1 then workspace:FindFirstChild("Map") else room.model
+	local root = if index==1 then world.city else room.model
 	if not root then return end
 	local offset = V(0,if room then room.y else 0,0)
 	local view = Instance.new("ViewportFrame")

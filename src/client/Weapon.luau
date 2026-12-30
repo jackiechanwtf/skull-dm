@@ -45,7 +45,7 @@ local MOUTH_POS = V(0.02, 0.645, -0.275)
 local POTION_COLOR = C(0.2, 0.7, 1.0)
 
 local ZONE_DAMAGE = Rules.ZONE
-local BOB_POWER = 1.0
+local BOB_POWER = .48
 local COMBO_TIME = 0.6
 local GIBS = 12
 local RELOAD_TURN = -0.95
@@ -75,8 +75,10 @@ local RECOIL_SCATTER = 0.05
 local SETTLE_AFTER = 0.14
 
 local GUN_POS = Guns.REST.rifle
-local THIRD_AIM_LIFT = 0.34 -- насколько камера поднимается в прицеле от третьего лица
-local THIRD_AIM_WIDER = 9.0 -- и на сколько градусов приближает слабее, чем от первого
+local THIRD_AIM_DISTANCE = .66
+local THIRD_AIM_SIDE = .86
+local THIRD_AIM_HEIGHT = -.105 -- смещение от точки обзора к линии глаз
+local THIRD_AIM_WIDER = 4.0 -- и на сколько градусов приближает слабее, чем от первого
 
 -- Шаги перезарядки у каждой пушки: доля времени и что происходит
 local RELOADS = {
@@ -198,7 +200,7 @@ function Weapon.new(player, bots, skin: Color3)
 		left_pos = Guns.LEFT_HAND, right_pos = Guns.RIGHT_HAND, drink_left = 0, drink_gulps = 0,
 		potion_timer = 0, full_hint = 0, side_now = Config.values.cam_side * Config.values.cam_shoulder,
 		shoulder_was = false, settle_after = 0, reload_left = 0, shots = 0, rest = 10,
-		lobby = "", lobby_blend = 0, lobby_shape = Vector2.new(0.21, 0.32), draw_k = 0,
+		lobby = "", lobby_blend = 0, draw_k = 0,
 		pending = Vector2.zero, recover = 0, slide_kick = 0,
 		fov = FOV_NORMAL, shake = 0, punch = 0, roll = 0, gun_kick = 0, sg_kick = 0, flash = 0,
 		hit_time = 0, hit_kill = false, hit_head = false, hit_shield = false, walk = 0,
@@ -211,7 +213,7 @@ function Weapon.new(player, bots, skin: Color3)
 		sg_empty = false, pump_time = 10, pump_event = 9, cam_kick = Vector3.zero, mag_bump = 0,
 		-- камера: смещение кронштейна, длина и поворот (тряска)
 		arm = V(1.2, 0, 0), arm_length = 3.1, cam_rot = CFrame.identity, cam_fov = FOV_NORMAL,
-		fp = 0, third_aim = 0, third_cf = CFrame.identity, view_was = false, view_hint = 0,
+		cameraAim = 0, cameraSpeed = 0, fp = 0, third_aim = 0, third_cf = CFrame.identity, view_was = false, view_hint = 0,
 	}, Weapon)
 
 	local model = player.model
@@ -460,6 +462,18 @@ function Weapon:view_model(view: CFrame, root: CFrame)
 	local spec = self.specs[item.kind]
 	local k = if self.lobby == "" and not player.dead and spec then self.fp else 0
 	model:first_person(k > 0.5, item.kind == "bow" and not self.launcher.visible)
+	if self.lobby ~= "" then
+		self.placed = false
+		item.parts.node.visible = false
+		self.wall_hand.visible, self.launcher.visible, self.hookHand.visible = false, false, false
+		if model.dartGun then model.dartGun.visible = false end
+		model:hands_on_hips()
+		return
+	end
+	if model.lobbyHands and model.lobbyHands.visible then
+		model.lobbyHands.visible = false
+		item.parts.node.visible = not self.launcher.visible and not player.dead
+	end
 	if self.launcher.visible then
 		self.placed = false
 		if k > 0 then
@@ -514,6 +528,7 @@ end
 -- Новый матч: всё как при входе в игру
 function Weapon:reset()
 	self:stop_actions()
+	self.player.model.lobbyRest = 0
 	self.spin, self.dash_left = 0, 0
 	self.drum, self.drum_goal = 0, 0
 	self:refill()
@@ -521,6 +536,12 @@ function Weapon:reset()
 	self.shake, self.punch, self.roll, self.gun_kick, self.sg_kick, self.flash = 0, 0, 0, 0, 0, 0
 	self.cam_kick = Vector3.zero
 	self.cam_rot = CFrame.identity
+	self.cameraAim,self.cameraSpeed,self.fp,self.third_aim = 0,0,0,0
+	self.lastRight,self.lastLook,self.lastOrigin,self.lastPivot = nil,nil,nil,nil
+	self.prevCameraOffset,self.lastCameraOffset,self.cameraPos = nil,nil,nil
+	self.sideLimit,self.rearLimit,self.viewMode,self.aimFov = nil,nil,nil,nil
+	self.bobX,self.bobY,self.punchFov = 0,0,0
+	self.sideSpeed,self.wideSpeed,self.modeSpeed,self.aimFovSpeed = 0,0,0,0
 	self.crack = 0
 	self.shots, self.hit_time, self.combo, self.combo_left = 0, 0, 0, 0
 	self.pump_time, self.pump_event = 10, 9
@@ -591,6 +612,7 @@ function Weapon:equip(index: number)
 	self.shots = 0
 	self.rest = 10
 	self.ads, self.ads_k = 0, 0
+	-- Let the view finish zooming out after a weapon swap.
 	play(self.reload_audio, self.reload_sounds.equip)
 end
 
@@ -745,12 +767,7 @@ function Weapon:step(delta: number)
 	end
 	self.full_hint -= delta
 	self.lobby_blend = move_toward(self.lobby_blend, if self.lobby ~= "" then 1 else 0, delta * 3)
-	if self.lobby ~= "" then
-		-- "low": в гардеробе ствол опущен к поясу, чтобы не закрывать то, что примеряют
-		local want = if self.lobby == "show" then Vector2.new(0.33, 0.06)
-			elseif self.lobby == "low" then Vector2.new(0.0, -0.3) else Vector2.new(0.21, 0.32)
-		self.lobby_shape = self.lobby_shape:Lerp(want, 1 - math.exp(-8 * delta))
-	end
+	model.lobbyRest = if self.lobby ~= "" then 1 else 0
 	local engaged = self.lobby == "" and (firing or self.aiming or player.lean ~= 0 or player.sliding or player.crouching or wall.riding or self.rest < 1.2)
 	self.engaged = engaged
 	player.model.compact = self.lobby == ""
@@ -758,11 +775,15 @@ function Weapon:step(delta: number)
 	local drawn = if engaged then 1 else 0
 	self.draw_k = lerp(self.draw_k, drawn, 1 - math.exp(-(if engaged then 26 else 7) * delta))
 	local utility = player.utility
+	if self.lobby ~= "" then
+		self.aim_info = nil
+		return
+	end
 	local grapple = not player.dead and (utility:holding() or (utility:targeting() and not utility:blinkReady()))
 	if self.launcher.visible and not grapple then self.wall_hand.visible = false end
 	self.launcher.visible, self.hookHand.visible = grapple, grapple
 	if not player.dead then
-		self:pose_gun(engaged)
+		self:pose_gun(engaged,delta,firing)
 		self:gun().visible = not grapple
 		if grapple then self:pose_hook(CFrame.new(.19,.36,-.38)) end
 	end
@@ -1066,8 +1087,63 @@ function Weapon:clear_side(x: number, pivot_cf: CFrame): number
 	return x
 end
 
+-- Critically damp the visual zoom only. Preserve velocity across quick aim reversals.
+function Weapon:step_camera_aim(delta: number): number
+	local target = self.ads_k
+	local omega = 34
+	local offset = self.cameraAim - target
+	local slope = self.cameraSpeed + omega * offset
+	local decay = math.exp(-omega * delta)
+	self.cameraSpeed = (self.cameraSpeed - omega * slope * delta) * decay
+	self.cameraAim = clamp(target + (offset + slope * delta) * decay, 0, 1)
+	if abs(self.cameraAim-target)<.0001 and abs(self.cameraSpeed)<.005 then
+		self.cameraAim, self.cameraSpeed = target, 0
+	end
+	return self.cameraAim
+end
+
+-- Keep mouse rotation current while filling the gaps between physics ticks.
+function Weapon:render_camera(pivot: CFrame, alpha: number): (CFrame, number)
+	if not self.prevCameraOffset then return self:camera_cframe(pivot),self.cam_fov end
+	local offset = self.prevCameraOffset:Lerp(self.lastCameraOffset,alpha)
+	local rotation = self.prevCameraRot:Lerp(self.cam_rot,alpha)
+	return pivot * CFrame.new(offset) * rotation, lerp(self.prevCameraFov,self.cam_fov,alpha)
+end
+
+-- Never ease through a wall. Start closing before a corner and ease back
+-- out when space opens. The normal unobstructed aim path stays unchanged.
+local function recover(previous, velocity, allowed, desired, dt, ahead)
+	local target = if ahead then min(ahead,allowed) else allowed
+	local current = previous or allowed
+	if previous or target < allowed then
+		local eased,v = Mathx.damp(current,velocity,target,if target < current then 33 else 24,dt)
+		if eased < allowed then return eased,eased,v end
+	end
+	return allowed,if allowed < desired then allowed else nil,0
+end
+
+-- Sweep the boom a short distance along the player's motion and camera orbit.
+-- Limit prediction so rapid mouse turns never sample across the room.
+local function anticipate(world,origin,boom,travel,orbit,delta)
+	local motion = max(travel.Magnitude,(travel+orbit).Magnitude)
+	if motion < .008 then return nil end
+	local lead = min(.095/max(delta,.001),.8/motion)
+	local start = origin+travel*lead
+	local direction = boom+orbit*lead
+	local hit = world:raycast(start,start+direction)
+	if hit then return max(0,hit.distance-.2) end
+	return nil
+end
+
 function Weapon:shake_camera(delta: number)
 	local player = self.player
+	if self.cameraPos and (player.body.pos-self.cameraPos).Magnitude > 3 then
+		self.lastCameraOffset,self.sideLimit,self.rearLimit = nil,nil,nil
+		self.lastRight,self.lastLook,self.lastOrigin,self.lastPivot = nil,nil,nil,nil
+	end
+	self.cameraPos = player.body.pos
+	self.prevCameraOffset,self.prevCameraRot,self.prevCameraFov = self.lastCameraOffset,self.cam_rot,self.cam_fov
+	local zoom = self:step_camera_aim(delta)
 	local model = player.model
 	local wall = player.wall
 	local values = Config.values
@@ -1082,11 +1158,16 @@ function Weapon:shake_camera(delta: number)
 	local extra = values.fov - FOV_NORMAL
 	local spec = self.specs[self.item.kind]
 	local aim_fov = (if spec then spec.fov else FOV_AIM) + extra * 0.5
-	local first = spec ~= nil and (values.aim_view == 1 or spec.sight ~= nil) and self.item.kind ~= "potion"
-	self.fp = if first and self.lobby == "" then self.ads_k else 0
-	-- прицел от третьего лица: камера чуть выше плеча и приближает слабее,
-	-- чтобы персонаж не закрывал полэкрана, а ствол было видно
-	self.third_aim = if not first and spec and self.lobby == "" then self.ads_k else 0
+	local first = spec ~= nil and (values.aim_view == 1 or spec.sight == "scope") and self.item.kind ~= "potion"
+	local mode = if first then 1 else 0
+	if not self.viewMode or zoom == 0 then
+		self.viewMode,self.modeSpeed = mode,0
+	else
+		self.viewMode,self.modeSpeed = Mathx.damp(self.viewMode,self.modeSpeed,mode,28,delta)
+	end
+	local aiming = if spec and self.lobby == "" then zoom else 0
+	self.fp = aiming*self.viewMode
+	self.third_aim = aiming*(1-self.viewMode)
 	if not first and spec then
 		aim_fov += THIRD_AIM_WIDER
 	end
@@ -1096,47 +1177,100 @@ function Weapon:shake_camera(delta: number)
 	else
 		aim_fov = lerp(aim_fov, min(aim_fov * 0.9, values.fov * 0.8), slide)
 	end
-	self.fov_wide = lerp(self.fov_wide, wide + extra, 1 - math.exp(-18 * delta))
-	self.fov = lerp(self.fov_wide, aim_fov, self.ads_k)
+	self.fov_wide,self.wideSpeed = Mathx.damp(self.fov_wide,self.wideSpeed,wide+extra,26,delta)
+	if not self.aimFov or zoom == 0 then
+		self.aimFov,self.aimFovSpeed = aim_fov,0
+	else
+		self.aimFov,self.aimFovSpeed = Mathx.damp(self.aimFov,self.aimFovSpeed,aim_fov,28,delta)
+	end
+	self.fov = lerp(self.fov_wide,self.aimFov,zoom)
 	local lean_x, lean = player.lean_x, player.lean
 	local grounded = player.body.on_floor and not player.sliding
 	self.walk = lerp(self.walk, if grounded then model.stride / model.RUN_STRIDE else 0, 1 - math.exp(-10 * delta))
-	local bob = self.walk * BOB_POWER * lerp(1, 0.3, self.ads_k) * (if player.sprinting then 1.4 else 1)
+	local bob = self.walk * BOB_POWER * lerp(1, 0.3, zoom) * (1 + .4 * (model.run_k or 0))
+	bob *= lerp(1, .5, self.third_aim)
 	local progress = model:step_progress()
-	local dip = sin(progress ^ 0.6 * PI)
+	local dip = sin(progress * PI)^2
 	local side = model:stance_side() * sin(progress * PI)
-	self.side_now = lerp(self.side_now, values.cam_side * values.cam_shoulder, 1 - math.exp(-14 * delta))
+	self.side_now,self.sideSpeed = Mathx.damp(self.side_now,self.sideSpeed,values.cam_side*values.cam_shoulder,24,delta)
 	local shoulder = self.side_now
 	if sign(self.side_now) == wall.side then
-		shoulder = lerp(self.side_now, -self.side_now * 0.8, wall.blend)
+		shoulder = lerp(self.side_now, -self.side_now * .8, wall.blend)
 	end
 	local pivot_cf = self:pivot()
-	self.arm = V(
-		self:clear_side(shoulder * (self.frameScale or 1) * (1 - 0.12 * self.third_aim) + lean_x * 1.5 + side * 0.02 * bob + 0.35 * self.reload_blend, pivot_cf),
-		-dip * 0.032 * bob - player.land * 0.8 + values.cam_height + THIRD_AIM_LIFT * self.third_aim,
-		0)
-	-- кронштейн камеры: ближе, если сзади стена
-	local origin = (pivot_cf * CFrame.new(self.arm)).Position
-	local length = values.cam_distance
-	local hit = player.world:raycast(origin, origin - pivot_cf.LookVector * length)
-	if hit then
-		length = max(hit.distance - 0.2, 0.3)
+	local follow = 1-math.exp(-27*delta)
+	self.bobX = lerp(self.bobX or 0,side*.02*bob + .35*self.reload_blend,follow)
+	self.bobY = lerp(self.bobY or 0,-dip*.032*bob,follow)
+	local offset = shoulder * (self.frameScale or 1) * lerp(1, THIRD_AIM_SIDE, self.third_aim)
+		+ lean_x * 1.5 + self.bobX
+	local clear = self:clear_side(offset,pivot_cf)
+	local travel = pivot_cf.Position-(self.lastPivot or pivot_cf.Position)
+	local sideOrbit = (pivot_cf.RightVector-(self.lastRight or pivot_cf.RightVector))*offset
+	local sideAhead
+	if clear == offset and abs(offset)>.05 and self.fp<.99 then
+		sideAhead = anticipate(player.world,pivot_cf.Position,pivot_cf.RightVector*(offset+sign(offset)*.2),travel,sideOrbit,delta)
 	end
-	self.arm_length = length
+	if self.blockedSide ~= sign(offset) then self.sideLimit = nil end
+	self.blockedSide = sign(offset)
+	local sideDistance
+	sideDistance,self.sideLimit,self.sideV = recover(self.sideLimit,self.sideV,abs(clear),abs(offset),delta,sideAhead)
+	self.arm = V(sign(offset)*sideDistance,
+		self.bobY - (model.landing or 0)*.62 + values.cam_height + THIRD_AIM_HEIGHT*self.third_aim,0)
+	local origin = pivot_cf:PointToWorldSpace(self.arm)
+	local length = values.cam_distance * lerp(1, THIRD_AIM_DISTANCE, self.third_aim)
+	local hit = player.world:raycast(origin, origin - pivot_cf.LookVector * (length+.2))
+	local room = if hit then clamp(hit.distance-.2,0,length) else length
+	-- When just the shoulder catches a corner, trade a small lateral shift
+	-- for a much larger jump in camera distance. Test the new path first.
+	local rearAhead
+	if hit and self.prevCameraOffset and room+.10 < self.prevCameraOffset.Z and sideDistance>.02 then
+		for _,inset in {.08,.19,.32} do
+			local distance = max(sideDistance-inset,0)
+			local arm = V(sign(offset)*distance,self.arm.Y,0)
+			local start = pivot_cf:PointToWorldSpace(arm)
+			local probe = player.world:raycast(start,start-pivot_cf.LookVector*(length+.2))
+			local space = if probe then clamp(probe.distance-.2,0,length) else length
+			if space >= self.prevCameraOffset.Z-.08 then
+				-- Keep easing inward even while the shoulder has room to slide.
+				rearAhead = room
+				self.arm,origin,hit,room = arm,start,probe,space
+				self.sideLimit,self.sideV = distance,0
+				break
+			end
+			if distance==0 then break end
+		end
+	end
+	if not rearAhead and not hit and self.fp<.99 then
+		local orbit = ((self.lastLook or pivot_cf.LookVector)-pivot_cf.LookVector)*length
+		local advance = origin-(self.lastOrigin or origin)
+		rearAhead = anticipate(player.world,origin,-pivot_cf.LookVector*(length+.2),advance,orbit,delta)
+	end
+	self.lastPivot,self.lastOrigin = pivot_cf.Position,origin
+	self.lastRight,self.lastLook = pivot_cf.RightVector,pivot_cf.LookVector
+	self.arm_length,self.rearLimit,self.rearV = recover(self.rearLimit,self.rearV,room,length,delta,rearAhead)
+	-- Clamp both samples at an obstruction, including on high refresh displays.
+	local prev = self.prevCameraOffset
+	if prev and (hit or clear ~= offset) then
+		local x = if clear ~= offset and prev.X*offset>0 then sign(offset)*min(abs(prev.X),abs(clear)) else prev.X
+		self.prevCameraOffset = V(x,prev.Y,if hit then min(prev.Z,room) else prev.Z)
+	end
 	local power = SHAKE_POWER * values.shake * lerp(.58, .08, self.ads_k)
-	local s = self.shake * power
+	self.shakePhase = ((self.shakePhase or 0)+delta*32)%TAU
+	local swayRoll = sin(self.shakePhase)*min(self.shake,2)*.08
 	local impulse = if spec and spec.shot_shake then lerp(spec.shot_shake, spec.ads_shake, self.ads_k) else 1
-	self.cam_fov = self.fov + self.punch * .45 * power * impulse - 4 * self.reload_blend
+	self.punchFov = lerp(self.punchFov or 0,self.punch*.32*power*impulse - 4*self.reload_blend,follow)
+	self.cam_fov = self.fov + self.punchFov
 	local blend = self.reload_blend
 	local sway = sin(self.reload_t * TAU * 1.5) * blend
 	local kick = self.cam_kick * (.35 * (1 - self.fp))
-	-- от стрельбы только лёгкий крен: вверх и вбок камера не трясётся, прицел не прыгает
-	self.cam_rot = euler(
+	local rotation = euler(
 		rad(kick.X - 0.8 * blend + 0.2 * sway),
 		rad(kick.Y + 0.35 * sway),
-		rad((self.roll * .45 * impulse + randf_range(-.12, .12) * s) * power - lean * LEAN_ROLL + slide * SLIDE_ROLL * (1 - self.ads_k)
+		rad((self.roll * .35 * impulse + swayRoll) * power - lean * LEAN_ROLL + slide * SLIDE_ROLL * (1 - self.ads_k)
 			+ wall.side * wall.blend * WALL_ROLL
 			+ side * 0.3 * bob * (1 - self.fp) + kick.Z + 1.5 * blend + 0.5 * sway))
+	self.cam_rot = (self.cam_rot or CFrame.identity):Lerp(rotation,follow)
+	self.lastCameraOffset = self:camera_cframe(CFrame.identity).Position
 end
 
 -- Зелье щита
@@ -1276,7 +1410,7 @@ function Weapon:on_death()
 end
 
 -- Руки и оружие
-function Weapon:pose_gun(engaged: boolean)
+function Weapon:pose_gun(engaged: boolean, delta: number, firing: boolean)
 	local item = self.item
 	self.player.model.carry = 0
 	if item.kind == "potion" then
@@ -1306,7 +1440,14 @@ function Weapon:pose_gun(engaged: boolean)
 		if pistol then
 			sway *= self.draw_k -- пока не целишься, шаг уже в самом беге
 		end
-		position = position:Lerp(Guns.AIMED[item.kind] or Guns.AIMED.rifle, self.ads_k)
+		local target = Guns.AIMED[item.kind] or Guns.AIMED.rifle
+		if Stance.longGun[item.kind] then
+			target = target:Lerp(Guns.shoulder(item.kind), self.third_aim)
+			local stride = math.min(self.walk,1) * (1-self.draw_k) * (1-self.ads_k)
+			position = position:Lerp(V(.172,.35,-.347),stride)
+			angles = V(.035,.36,-.055)*stride
+		end
+		position = position:Lerp(target, self.ads_k)
 		angles *= 1 - self.ads_k
 		position += V(
 			randf_range(-0.025, 0.025) * feel.jitter * self.gun_kick + sin(model.phase) * 0.018 * sway,
@@ -1404,16 +1545,6 @@ function Weapon:pose_gun(engaged: boolean)
 		position = position:Lerp(held, self.reload_blend)
 	end
 	position += V(0, self.mag_bump * 0.05, 0)
-	-- в меню оружие держат поперёк груди: видно бок и раскраску
-	if self.lobby_blend > 0 then
-		local cycle=os.clock()%11
-  local inspect=if self.lobby=="rest" then math.sin(math.pi*math.clamp((cycle-4)/3.6,0,1))^2 else 0
-  local sway=math.sin(os.clock()*.87)
-  local across=euler(self.lobby_shape.Y+.27*inspect,1.35+.19*sway-.5*inspect,inspect*.58*math.sin(cycle*2.7))
-		basis = basis:Lerp(model.tilt:Inverse() * across, self.lobby_blend)
-		local breathe = sin(model.breath - 0.7) * 0.014
-		position = position:Lerp(V(.06+.048*sway,self.lobby_shape.X+breathe+.14*inspect,-.3-.095*inspect), self.lobby_blend)
-	end
 	local wall = player.wall
 	if wall.side > 0 then
 		position = V(lerp(position.X, -position.X, wall.blend), position.Y, position.Z)
@@ -1425,7 +1556,11 @@ function Weapon:pose_gun(engaged: boolean)
 		position += shift
 		twirl = spin
 	end
-	item.parts.node.cf = basis + position
+	item.parts.node.cf = Stance.carryTransition(model,item.parts.node,player.sprinting,basis + position,
+		delta,if firing or self.reload_left>0 then 1 else self.ads_k)
+	if model.flipFold and model.flipFold > 0 and Stance.longGun[kind] then
+		item.parts.node.cf = Guns.fold_pose(item.parts.node.cf, model.flipFold)
+	end
 	-- пока копится заряд, ствол мелко дрожит
 	if self.charge > 0 then
 		local shiver = self.charge * 0.006
@@ -1435,7 +1570,8 @@ function Weapon:pose_gun(engaged: boolean)
 		Guns.climb(item.parts, feel.up * self.gun_kick + 0.6 * self.sg_kick)
 	end
 	if kind ~= "katana" and kind ~= "bow" and not item.parts.guns then
-		Guns.keep_out(item.parts, model)
+		local seat = if Stance.longGun[kind] then self.third_aim * (1-self.reload_blend) else 0
+		Guns.keep_out(item.parts, model, seat)
 	end
 	self.third_cf = item.parts.node.cf
 	if Stance.has(kind) then
@@ -1565,7 +1701,9 @@ function Weapon:pose_arms()
 			model:reach_arm(2, gun.cf:PointToWorldSpace(self.right_pos))
 			return
 		end
-		model:hold(gun, self.left_pos, self.right_pos)
+		local support = if Stance.longGun[self.item.kind] and self.reload_left <= 0 and self.lobby == ""
+			then Stance.support(self.player.sprinting, self.walk, self.draw_k, self.ads_k) else 0
+		model:hold(gun, self.left_pos, self.right_pos, support)
 		return
 	end
 	local touch = model.upper.cf:PointToObjectSpace(model:wall_point(wall.side, wall.gap))
@@ -1966,7 +2104,7 @@ end
 -- Ближайшее из стен и бойцов
 function Weapon:ray(from: Vector3, to: Vector3)
 	local hit = self.player.world:raycast(from, to)
-	local bot = self.bots:ray(from, to)
+	local bot = self.bots:ray(from, to, if hit then hit.distance else nil)
 	if bot and (not hit or bot.distance < hit.distance) then
 		return bot
 	end
