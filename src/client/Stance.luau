@@ -306,6 +306,24 @@ Stance.longGun = longGun
 local RUN_ARMS = { V(-.57,-.78,.24), V(.77,-.65,.36) }
 local AIM_ARMS = { V(-.39,-.96,.14), V(.71,-.78,.23) }
 
+-- Blend only changes of carry stance. Aim and recoil still update every frame.
+function Stance.carryTransition(model, gun, sprint, target, delta, aiming)
+	if model.carryGun ~= gun then
+		model.carryGun,model.carryFrom = gun,nil
+	elseif model.wasRunning ~= sprint then
+		model.carryFrom,model.carryTime = model.carryPose,0
+	end
+	model.wasRunning = sprint
+	if model.carryFrom then
+		model.carryTime += delta
+		local t = smoothstep(0,.16,model.carryTime)
+		target = model.carryFrom:Lerp(target,t+(1-t)*aiming)
+		if t >= 1 or aiming >= 1 then model.carryFrom = nil end
+	end
+	model.carryPose = target
+	return target
+end
+
 function Stance.support(sprint: boolean, walk: number, ready: number, ads: number): number
 	return if sprint then 1 else smoothstep(.25, .95, walk) * (1-ready) * (1-ads)
 end

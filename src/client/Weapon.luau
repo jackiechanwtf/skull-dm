@@ -778,7 +778,7 @@ function Weapon:step(delta: number)
 	if self.launcher.visible and not grapple then self.wall_hand.visible = false end
 	self.launcher.visible, self.hookHand.visible = grapple, grapple
 	if not player.dead then
-		self:pose_gun(engaged)
+		self:pose_gun(engaged,delta,firing)
 		self:gun().visible = not grapple
 		if grapple then self:pose_hook(CFrame.new(.19,.36,-.38)) end
 	end
@@ -1146,7 +1146,7 @@ function Weapon:shake_camera(delta: number)
 	local lean_x, lean = player.lean_x, player.lean
 	local grounded = player.body.on_floor and not player.sliding
 	self.walk = lerp(self.walk, if grounded then model.stride / model.RUN_STRIDE else 0, 1 - math.exp(-10 * delta))
-	local bob = self.walk * BOB_POWER * lerp(1, 0.3, zoom) * (if player.sprinting then 1.4 else 1)
+	local bob = self.walk * BOB_POWER * lerp(1, 0.3, zoom) * (1 + .4 * (model.run_k or 0))
 	bob *= lerp(1, .5, self.third_aim)
 	local progress = model:step_progress()
 	local dip = sin(progress ^ 0.6 * PI)
@@ -1161,7 +1161,7 @@ function Weapon:shake_camera(delta: number)
 		+ lean_x * 1.5 + side * 0.02 * bob + 0.35 * self.reload_blend
 	self.arm = V(
 		self:clear_side(offset, pivot_cf),
-		-dip * 0.032 * bob - player.land * 0.8 + values.cam_height + THIRD_AIM_HEIGHT * self.third_aim,
+		-dip * 0.032 * bob - (model.landing or 0) * 0.8 + values.cam_height + THIRD_AIM_HEIGHT * self.third_aim,
 		0)
 	-- кронштейн камеры: ближе, если сзади стена
 	local origin = (pivot_cf * CFrame.new(self.arm)).Position
@@ -1330,7 +1330,7 @@ function Weapon:on_death()
 end
 
 -- Руки и оружие
-function Weapon:pose_gun(engaged: boolean)
+function Weapon:pose_gun(engaged: boolean, delta: number, firing: boolean)
 	local item = self.item
 	self.player.model.carry = 0
 	if item.kind == "potion" then
@@ -1476,7 +1476,8 @@ function Weapon:pose_gun(engaged: boolean)
 		position += shift
 		twirl = spin
 	end
-	item.parts.node.cf = basis + position
+	item.parts.node.cf = Stance.carryTransition(model,item.parts.node,player.sprinting,basis + position,
+		delta,if firing or self.reload_left>0 then 1 else self.ads_k)
 	if model.flipFold and model.flipFold > 0 and Stance.longGun[kind] then
 		item.parts.node.cf = Guns.fold_pose(item.parts.node.cf, model.flipFold)
 	end

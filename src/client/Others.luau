@@ -551,7 +551,7 @@ function Others:pose_reload(actor, gun, kind: string): Vector3?
 	return hand
 end
 
-function Others:pose_gun(actor, pitch: number)
+function Others:pose_gun(actor, pitch: number, delta: number)
 	local model = actor.model
 	local flags = actor.flags
 	local slot = actor.slot
@@ -654,7 +654,7 @@ function Others:pose_gun(actor, pitch: number)
 	if side > 0 and wall > 0 then
 		position = V(Mathx.lerp(position.X, -position.X, wall), position.Y, position.Z)
 	end
-	gun.node.cf = basis + position
+	gun.node.cf = Stance.carryTransition(model,gun.node,sprinting,basis + position,delta,actor.reload)
 	if model.flipFold and model.flipFold > 0 and Stance.longGun[kind] then
 		gun.node.cf = Guns.fold_pose(gun.node.cf, model.flipFold)
 	end
@@ -819,9 +819,9 @@ function Others:update_actor(actor, delta: number, time: number)
 	actor.seen_at = time
 	actor.pos, actor.pitch, actor.model_yaw, actor.flags, actor.slot, actor.velocity = pos, pitch, model_yaw, flags, slot, velocity
 	actor.lean_x = lean
-	actor.slide = move_toward(actor.slide, has(flags, Net.SLIDE), delta * 8)
-	actor.crouch = move_toward(actor.crouch, has(flags, Net.CROUCH), delta * 7)
-	actor.air = move_toward(actor.air, has(flags, Net.AIR), delta * 9)
+	actor.slide,actor.slideV = Mathx.damp(actor.slide,actor.slideV,has(flags, Net.SLIDE),25,delta)
+	actor.crouch,actor.crouchV = Mathx.damp(actor.crouch,actor.crouchV,has(flags, Net.CROUCH),32,delta)
+	actor.air,actor.airV = Mathx.damp(actor.air,actor.airV,has(flags, Net.AIR),34,delta)
 	actor.wall = move_toward(actor.wall, has(flags, Net.WALL), delta * 8)
 	actor.reload = move_toward(actor.reload, has(flags, Net.RELOAD), delta * 6)
 	-- доля перезарядки: чужая идёт по тем же ключам, что и своя
@@ -866,7 +866,7 @@ function Others:update_actor(actor, delta: number, time: number)
 	actor.trick = trick
 	model:animate(delta, loc, lean, actor.slide, actor.air, 0, 0, actor.crouch, actor.wall, actor.wall_side, 0.45)
 	actor.pose_yaw = yaw
-	self:pose_gun(actor, pitch)
+	self:pose_gun(actor, pitch, delta)
 	if actor.twirl ~= 0 then
 		Guns.twirl(actor.guns[actor.slot] or actor.guns[1], actor.twirl)
 	end

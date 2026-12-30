@@ -155,3 +155,27 @@ for _,kind in load("Arsenal").ORDER do
 	parts.node:remove()
 end
 print("Unarmed lobby pose and weapon restoration passed")
+
+local mathx = load("Mathx")
+for _,fps in {30,60,120} do
+	for _,mode in {"roll","landing","slide","interrupt"} do
+		local m = load("Stickman").new()
+		local dt,v = 1/fps,V.new(0,0,-10)
+		for _=1,fps do m:animate(dt,v,0) end
+		if mode~="slide" then m:acrobat(if mode=="roll" then "roll" else "flip") end
+		local sl,sv,air,av = 0,0,0,0
+		for i=1,fps do
+			local before,hips = m.root.cf,m.upper.cf.Position
+			if mode=="landing" and i==math.floor(.34*fps) then m:acrobat("roll") end
+			local sliding = mode=="slide" or (mode=="interrupt" and i*dt>.24)
+			sl,sv = mathx.damp(sl,sv,if sliding then 1 else 0,25,dt)
+			air,av = mathx.damp(air,av,if m.trick=="flip" then 1 else 0,34,dt)
+			m:animate(dt,v,0,sl,air)
+			local _,angle = before:ToObjectSpace(m.root.cf):ToAxisAngle()
+			assert(math.abs(angle)*fps<22,mode)
+			assert((m.upper.cf.Position-hips).Magnitude*fps<11,mode)
+		end
+		assert(m.root.cf==CF.identity and m.flipFold==0,mode)
+	end
+end
+print("Roll, early touchdown, sprint to slide and interruptions passed")
