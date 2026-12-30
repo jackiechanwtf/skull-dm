@@ -598,9 +598,8 @@ function Player:step(delta: number)
 		self.jump_buffer = 0
 	elseif self.jump_buffer > 0 and wall:can_jump() and not on_floor then
 		if self:spend_stamina() then
-			local before = Mathx.flat(body.vel).Magnitude
+			-- Отталкивание от стены начинает новую серию со скоростью стены.
 			wall:jump()
-			self:jump_momentum(before)
 		end
 		self.jump_buffer = 0
 	elseif self.jump_buffer > 0 and self.jumps_used < self:max_jumps() and ((not self.sliding and not self.crouching) or self:can_stand()) then
@@ -690,7 +689,7 @@ function Player:step(delta: number)
 		local pace = flat.Magnitude
 		local target = min(self.air_speed, MAX_CARRY)
 		local alignment = if pace > 0.01 then flat.Unit:Dot(direction) else 0
-		if pace > 1 and alignment > -0.45 then
+		if pace > 1 and (alignment > -0.45 or (wall.flight and iz < 0)) then
 			local angle = math.atan2(flat:Cross(direction).Y, alignment)
 			-- Holding forward after a kick should not immediately cancel its lateral impulse.
 			local steering = if wall.flight then (if ix == 0 then 2.4 else 5.2) else 4.1
@@ -968,9 +967,19 @@ function Player:jump(direction: Vector3)
 		self.air_speed = max(base, min(MAX_CARRY, base + SLIDE_JUMP))
 		vx, vz = self.slide_dir.X * self.air_speed, self.slide_dir.Z * self.air_speed
 	end
+	-- Если игрок сошёл со стены и нажал прыжок позже окна отталкивания,
+	-- сохраняем импульс и здесь. Следующий обычный прыжок снова тратит скорость.
+	if self.wall.flight and not self.jumpLimit then
+		local travel = V(vx,0,vz)
+		if travel.Magnitude < flat then
+			local keep = if travel.Magnitude > .01 then travel.Unit*flat else Mathx.flat(body.vel)
+			vx,vz = keep.X,keep.Z
+		end
+		self.air_speed = max(self.air_speed,flat)
+	elseif self.jumps_used > 0 and not self.jumpLimit then
+		self.jumpLimit = self.air_speed
+	end
 	body.vel = V(vx, up, vz)
-	-- Прыжковая площадка тоже расходует первый прыжок.
-	if self.jumps_used > 0 and not self.jumpLimit then self.jumpLimit = self.air_speed end
 	self:jump_momentum(flat)
 	self.jump_audio.pitch_scale = if self.jumps_used == 0 then 1 else 1.5
 	self.jump_audio:play()

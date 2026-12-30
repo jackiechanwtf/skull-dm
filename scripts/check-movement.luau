@@ -106,3 +106,49 @@ for _,fps in {30,60,120} do
 	assert(p.lean==0 and p.lean_x==0)
 end
 print("Jump momentum, rapid hops and lean reversals passed")
+
+-- Rotate the camera through a full turn while holding the same movement input.
+local function ride(side, speed)
+	local p = jumper()
+	p.pitch,p.jumpLimit = 0,3
+	p.body.vel,p.body.real = forward*speed,forward*speed
+	p.world:add(CF.new(side,1,0),V.new(1,8,120))
+	local sound = {play=function() end,stop=function() end}
+	local wall = setmetatable({player=p,scrape=sound,kick=sound,coyote=0},Wall)
+	p.wall = wall
+	wall:try_grab(forward)
+	assert(wall.riding and not p.jumpLimit)
+	return p,wall
+end
+key = "forward"
+for _,side in {-1,1} do
+	for _,speed in {9,12.5,17} do
+		for _,yaw in {0, math.pi/2, -math.pi/2, math.pi} do
+			local p,wall = ride(side,speed)
+			for i=1,36 do
+				p.yaw = i*math.pi/18
+				wall:update(1/60,mathx.rotY(p.yaw).LookVector)
+				assert(wall.riding and wall.tangent:Dot(forward)>.99)
+				wall:move(1/60)
+				p.body.real = p.body.vel
+				p.body.pos += p.body.vel/60
+			end
+			p.yaw = yaw
+			local before = mathx.flat(p.body.vel).Magnitude
+			wall:jump()
+			local out = mathx.flat(p.body.vel)
+			assert(out.Magnitude>=before-.001 and out:Dot(wall.normal)>0)
+			assert(math.abs(p.jumpLimit-out.Magnitude)<.001)
+			p:jump(out.Unit)
+			assert(math.abs(mathx.flat(p.body.vel).Magnitude-out.Magnitude*.85)<.002)
+		end
+	end
+	local p,wall = ride(side,14)
+	wall:move(1/60)
+	wall:release()
+	wall.coyote = 0
+	local speed = mathx.flat(p.body.vel).Magnitude
+	p:jump(forward)
+	assert(mathx.flat(p.body.vel).Magnitude>=speed-.001)
+end
+print("Wall ride free look, kick momentum and delayed jump passed")
