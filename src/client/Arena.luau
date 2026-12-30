@@ -28,7 +28,7 @@ function R.build(world,crates)
 			if game:GetService("RunService"):IsServer() then return end
 			local p=Instance.new("Part")
 			p.Anchored=true p.CanCollide=false p.CanTouch=false p.CanQuery=false
-			p.Size=s*M.S p.Position=pos*M.S p.Color=color
+			p.Size=s*M.S p.CFrame=CFrame.new(pos*M.S) p.Color=color
 			p.Material=if decor then Enum.Material.Neon else Enum.Material.SmoothPlastic
 			p.Parent=model
 			return p

@@ -10,7 +10,7 @@ local services = { GetService=function(_,key)
 	if key=="StarterPlayer" then return {WaitForChild=function() return service end} end
 	return service
 end }
-local modules = { Config = { values = {}, clean=function(v) return v end }, ServerBots={}, Perks={STEP={wall=0}},
+local modules = { RunService = service, Config = { values = {}, clean=function(v) return v end }, ServerBots={}, Perks={STEP={wall=0}},
 	Input={held=function() return false end}, Audio={}, Sounds={}, Fx={} }
 local paths = { Progress="server/", Match="server/", Profiles="server/", Net="shared/" }
 local function load(name)

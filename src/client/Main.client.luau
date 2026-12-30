@@ -92,6 +92,12 @@ end)
 local map_model = workspace:WaitForChild("Map")
 local world, map = Map(map_model)
 world.city = map_model
+-- Only the rendered copies change. Map has already built the shared hitboxes.
+local separateSurfaces = require(script.Parent.MapSurfaces)
+separateSurfaces(map_model)
+for _, room in world.rooms do
+	separateSurfaces(room.model)
+end
 local Arena = require(script.Parent.Arena)
 map.spawn = world.rooms[Arena.BLOOM].lobby
 local pads, spawn = map.pads, map.spawn
